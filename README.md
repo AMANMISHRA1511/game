@@ -50,3 +50,15 @@ The game targets an original cinematic fighting-game direction. Achieving AAA re
 ## Test
 
 Run `godot --headless --path . -- --test`. The built-in smoke test checks roster size, purchase, upgrade, combat damage, special attack, character tagging, menus and LAN startup. Rendering and physical devices need separate playtesting.
+
+## Visual update and optional rigged character assets
+
+The visual update adds original custom contoured armor meshes, articulated poses with wind-up/strike/recovery phases, textured basalt ruins with animated emissive fissures, chains, elemental lightning mesh effects, additive impact flashes, and a clearer HUD. **These procedural meshes are still placeholders for the realistic hero assets.** The source supports optional imported Mixamo-style skinned GLBs at:
+
+- `assets/characters/hero_0.glb` — Raiden Vale
+- `assets/characters/hero_1.glb` — Kairo Ash
+- `assets/characters/hero_ID.glb` — another roster entry
+
+Use a standing, upright, game-ready character with a humanoid skeleton. The game attempts to map named upper/lower limbs and spine/head bones to the strike pose system, centers and sizes the model, and uses the procedural fighter if it cannot find an imported compatible model. Imported assets must be visually tested for orientation, scale, deformation and animation before release. No external Meshy model is included in this repository until export and integration have been verified.
+
+Settings now include Adaptive Quality (reduce internal 3D render resolution when measured FPS is low, recover when stable). It is an optional performance aid, not a guarantee of latency or frame rate. A fixed-FPS movie recording does not demonstrate real-time performance.

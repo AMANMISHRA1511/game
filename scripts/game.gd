@@ -1,4 +1,16 @@
 extends Node3D
+class Meter extends Control:
+	var max_value:float=100.0
+	var fill_color=Color.WHITE
+	var value:float=0.0:
+		set(v):
+			value=v
+			queue_redraw()
+	func _draw():
+		draw_rect(Rect2(Vector2.ZERO,size),Color("#151c27"))
+		draw_rect(Rect2(Vector2(1,1),Vector2(maxf(0,(size.x-2)*clampf(value/max_value,0,1)),maxf(0,size.y-2))),fill_color)
+		draw_rect(Rect2(Vector2(1,1),Vector2(maxf(0,(size.x-2)*clampf(value/max_value,0,1)),maxf(1,size.y*.24))),fill_color.lightened(.30))
+		draw_rect(Rect2(Vector2.ZERO,size),Color("#647388"),false,1.0)
 const Fighter = preload("res://scripts/fighter.gd")
 const Arena = preload("res://scripts/arena.gd")
 const Roster = preload("res://scripts/roster.gd")
@@ -44,6 +56,9 @@ var theme_ui: Theme
 var voices=[]
 var sound_on=true
 var show_touch=true
+var performance_mode=false
+var perf_clock=0.0
+var perf_samples=0
 var swipe={}
 var finger_actions={}
 var last_swipe=0
@@ -57,7 +72,7 @@ func _ready():
 	add_child(camera)
 	camera.position=Vector3(0,3.0,8.6)
 	camera.look_at(Vector3(0,1.3,0))
-	camera.fov=43
+	camera.fov=41
 	camera.current=true
 	lan=Lan.new()
 	add_child(lan)
@@ -197,6 +212,7 @@ func settings_menu():
 	button(menu,"Sound: "+("ON" if sound_on else "OFF"),Vector2(55,168),Vector2(300,52),func():sound_on=not sound_on;settings_menu())
 	button(menu,"Touch overlay: "+("ON" if show_touch else "OFF"),Vector2(55,234),Vector2(300,52),func():show_touch=not show_touch;settings_menu())
 	button(menu,"Toggle fullscreen",Vector2(55,300),Vector2(300,52),toggle_fullscreen)
+	button(menu,"Adaptive quality: "+("ON" if performance_mode else "OFF"),Vector2(385,168),Vector2(340,52),func():performance_mode=not performance_mode;apply_quality();settings_menu())
 	label(menu,"Keyboard 1: A/D move • W jump • S block • F/G attacks • H smash • Q/E/R powers • T tag",17,Vector2(55,390),Vector2(1160,55))
 	label(menu,"Keyboard 2: Arrows • J/K attacks • L smash • U/I/O powers • P tag",17,Vector2(55,447),Vector2(1160,42))
 	label(menu,"Gamepads: Left stick move • X/A attacks • Y smash • LB block • B/RB powers • stick click ultimate/tag",16,Vector2(55,505),Vector2(1160,42))
@@ -270,20 +286,13 @@ func upgrade_menu(id: int):
 		button(menu,"Upgrade  •  "+str(cost)+" coins",Vector2(907,166+i*86),Vector2(310,55),func():save.improve(id,i);upgrade_menu(id),upgrades[i]>=10 or save.state.coins<cost)
 	button(menu,"Back",Vector2(55,600),Vector2(230,42),shop_menu)
 	button(menu,"Aura owned" if id in save.state.auras else "Unlock radiant aura  •  120 credits",Vector2(650,600),Vector2(566,42),func():save.buy_aura(id);upgrade_menu(id),id in save.state.auras or save.state.credits<120)
-func make_bar(parent, pos, dim, c, maximum=100.0):
-	var b=ProgressBar.new()
+func make_bar(parent,pos,dim,c,maximum=100.0):
+	var b=Meter.new()
 	b.position=pos
 	b.size=dim
 	b.max_value=maximum
-	b.show_percentage=false
-	var bg=StyleBoxFlat.new()
-	bg.bg_color=Color("#151c27")
-	bg.set_corner_radius_all(5)
-	var fg=StyleBoxFlat.new()
-	fg.bg_color=c
-	fg.set_corner_radius_all(5)
-	b.add_theme_stylebox_override("background",bg)
-	b.add_theme_stylebox_override("fill",fg)
+	b.fill_color=c
+	b.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(b)
 	return b
 func setup_hud():
@@ -296,13 +305,13 @@ func setup_hud():
 	power_bars.clear()
 	fighter_labels.clear()
 	power_labels.clear()
-	panel(hud,Vector2(20,20),Vector2(1240,111),.82)
+	panel(hud,Vector2(20,17),Vector2(1240,110),.90)
 	for i in range(2):
 		var x=40 if i==0 else 765
 		fighter_labels.append(label(hud,"",25,Vector2(x,25),Vector2(475,40),Color("#e9f3ff")))
 		health_bars.append(make_bar(hud,Vector2(x,69),Vector2(475,24),Color("#d8a65f")))
-		power_bars.append(make_bar(hud,Vector2(x,101),Vector2(475,10),Color(p[i].data.color)))
-		power_labels.append(label(hud,"",18,Vector2(x,116),Vector2(475,33),Color(p[i].data.color)))
+		power_bars.append(make_bar(hud,Vector2(x,97),Vector2(475,10),Color(p[i].data.color)))
+		power_labels.append(label(hud,"",18,Vector2(x,107),Vector2(475,23),Color(p[i].data.color)))
 	time_label=label(hud,"99",41,Vector2(550,34),Vector2(180,64),Color("#ffe3a9"),HORIZONTAL_ALIGNMENT_CENTER)
 	banner=label(hud,"",43,Vector2(225,185),Vector2(830,95),Color("#fff2ce"),HORIZONTAL_ALIGNMENT_CENTER)
 	banner.add_theme_color_override("font_outline_color",Color("#131724"))
@@ -315,6 +324,7 @@ func setup_hud():
 		touch_controls(0,Vector2(20,560))
 		if mode in ["duel","tag"]: touch_controls(1,Vector2(655,560))
 	else:
+		panel(hud,Vector2(20,657),Vector2(1240,50),.88)
 		label(hud,"A/D MOVE   F/G ATTACK   S BLOCK   H SMASH   Q/E/R POWERS   T TAG",17,Vector2(25,665),Vector2(1230,35),Color("#c8daed"),HORIZONTAL_ALIGNMENT_CENTER)
 func touch_controls(who: int, origin: Vector2):
 	var actions=[["◀","left"],["▶","right"],["JUMP","jump"],["BLOCK","block"],["PUNCH","punch"],["KICK","kick"],["SMASH","smash"],["I","s1"],["II","s2"],["ULT","ultimate"],["TAG","tag"]]
@@ -444,7 +454,21 @@ func ai(delta):
 		f.position.x+=direction*delta*(2.5+level*.014)
 		f.walk=direction*f.facing
 	elif ai_action=="block":f.blocking=true
+func apply_quality():
+	get_viewport().scaling_3d_scale=.80 if performance_mode else 1.0
+	perf_clock=0.0
+	perf_samples=0
+
 func _process(delta):
+	if performance_mode and active:
+		perf_clock+=delta
+		if perf_clock>2.5:
+			perf_clock=0.0
+			var fps=Engine.get_frames_per_second()
+			if fps<51:
+				get_viewport().scaling_3d_scale=maxf(.60,get_viewport().scaling_3d_scale-.10)
+			elif fps>=59 and get_viewport().scaling_3d_scale<.80:
+				get_viewport().scaling_3d_scale=minf(.80,get_viewport().scaling_3d_scale+.05)
 	if p.size()!=2:return
 	for f in p:
 		if not paused:f.animate(delta)
@@ -527,8 +551,8 @@ func _process(delta):
 	var cx=(p[0].position.x+p[1].position.x)*.5
 	var dist=absf(p[0].position.x-p[1].position.x)
 	camera.position.x=lerpf(camera.position.x,cx,delta*4)+randf_range(-shake,shake)*.12
-	camera.position.z=lerpf(camera.position.z,7.4+dist*.22-cam_zoom*.8,delta*4)
-	camera.position.y=lerpf(camera.position.y,2.75+cam_zoom*.5,delta*4)
+	camera.position.z=lerpf(camera.position.z,6.20+dist*.27-cam_zoom*.65,delta*4)
+	camera.position.y=lerpf(camera.position.y,2.25+cam_zoom*.35,delta*4)
 	camera.look_at(Vector3(cx,1.30,0))
 	update_hud()
 func update_hud():
@@ -584,42 +608,80 @@ func finish(winner:int):
 			if mode=="campaign":level+=1
 			else:tournament_round+=1
 			start_fight())
+func light_flash(pos:Vector3,c:Color,intensity:float):
+	var lamp=OmniLight3D.new()
+	add_child(lamp)
+	lamp.position=pos+Vector3(0,.12,.3)
+	lamp.light_color=c
+	lamp.light_energy=intensity
+	lamp.omni_range=3.6
+	var tw=create_tween()
+	tw.tween_property(lamp,"light_energy",0.0,.27)
+	tw.tween_callback(lamp.queue_free)
+
+func burst_disc(pos:Vector3,c:Color,radius:float,rings:bool):
+	var sh=Shader.new()
+	sh.code="""shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec4 tint:source_color=vec4(1.);
+uniform bool shock=false;
+uniform float fade=1.;
+void fragment(){
+vec2 p=UV*2.-1.;
+float d=length(p);
+float core=exp(-d*d*18.);
+float edge=exp(-pow((d-.60)*18.,2.))* .78 + exp(-pow((d-.60)*5.,2.))*.10;
+float pulse=shock?edge:core;
+ALBEDO=tint.rgb*1.35;
+ALPHA=pulse*fade*max(0.,1.-pow(d,8.));
+}
+"""
+	var m=ShaderMaterial.new()
+	m.shader=sh
+	m.set_shader_parameter("tint",c)
+	m.set_shader_parameter("shock",rings)
+	var quad=MeshInstance3D.new()
+	var mesh=QuadMesh.new()
+	mesh.size=Vector2.ONE*radius*2
+	quad.mesh=mesh
+	quad.material_override=m
+	quad.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(quad)
+	quad.position=pos
+	quad.look_at(camera.position)
+	if rings:quad.scale=Vector3.ONE*.15
+	var tw=create_tween().set_parallel(true)
+	tw.tween_property(quad,"scale",Vector3.ONE*(1.4 if rings else 1.1),.37)
+	tw.tween_method(func(v):m.set_shader_parameter("fade",v),1.0,0.0,.40)
+	tw.chain().tween_callback(quad.queue_free)
+
 func impact(pos:Vector3,c:Color,kind:String,blocked:bool):
-	shake=.15 if blocked else .48 if kind in ["s2","ultimate"] else .23
-	var scale_fx=2.5 if kind=="ultimate" else 1.3 if kind in ["s1","s2","smash"] else .55
+	shake=.10 if blocked else .72 if kind in ["s2","ultimate"] else .27
+	var scale_fx=2.3 if kind=="ultimate" else 1.1 if kind in ["s1","s2","smash"] else .45
 	var m=StandardMaterial3D.new()
-	m.albedo_color=c
+	m.albedo_color=c.lightened(.45)
 	m.emission_enabled=true
 	m.emission=c
-	m.emission_energy_multiplier=3
+	m.emission_energy_multiplier=1.5
 	m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	for i in range(12 if scale_fx<1 else 36):
-		var s=MeshInstance3D.new()
-		var mesh=BoxMesh.new()
-		mesh.size=Vector3(.04,.04,.20+randf()*.16)
-		s.mesh=mesh
-		s.material_override=m
-		add_child(s)
-		s.position=pos
+	var mesh=BoxMesh.new()
+	mesh.size=Vector3(.022,.022,.21)
+	for i in range(9 if scale_fx<1 else 23):
+		var spark=MeshInstance3D.new()
+		spark.mesh=mesh
+		spark.material_override=m
+		spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(spark)
+		spark.position=pos
 		var dir=Vector3(randf_range(-1,1),randf_range(-.2,1),randf_range(-1,1)).normalized()
-		s.look_at(pos+dir)
+		spark.look_at(pos+dir)
 		var t=create_tween().set_parallel(true)
-		t.tween_property(s,"position",pos+dir*scale_fx*randf_range(.5,1.8),.33+randf()*.25)
-		t.tween_property(s,"scale",Vector3.ZERO,.56)
-		t.chain().tween_callback(s.queue_free)
-	var ring=MeshInstance3D.new()
-	var torus=TorusMesh.new()
-	torus.inner_radius=.72
-	torus.outer_radius=.84
-	ring.mesh=torus
-	ring.material_override=m
-	add_child(ring)
-	ring.position=pos
-	ring.rotation.x=PI/2
-	ring.scale=Vector3.ONE*.1
-	var tw=create_tween()
-	tw.tween_property(ring,"scale",Vector3.ONE*scale_fx*2,.37)
-	tw.tween_callback(ring.queue_free)
+		t.tween_property(spark,"position",pos+dir*scale_fx*randf_range(.6,1.9),.30+randf()*.2)
+		t.tween_property(spark,"scale",Vector3.ZERO,.42)
+		t.chain().tween_callback(spark.queue_free)
+	burst_disc(pos,c,scale_fx,true)
+	burst_disc(pos,c.lightened(.45),scale_fx*.62,false)
+	light_flash(pos,c,.7+scale_fx*1.1)
 	play_hit(scale_fx)
 func play_hit(force:float):
 	if not sound_on:return
@@ -677,49 +739,54 @@ func self_test():
 func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String):
 	var boost=2.0 if kind=="ultimate" else 1.0
 	var material=StandardMaterial3D.new()
-	material.albedo_color=c
+	material.albedo_color=c.lightened(.72)
 	material.emission_enabled=true
 	material.emission=c
-	material.emission_energy_multiplier=3
+	material.emission_energy_multiplier=2.8
 	material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode=BaseMaterial3D.CULL_DISABLED
 	if element==0:
-		for j in range(3):
-			var last=origin
-			for i in range(1,9):
-				var end=origin.lerp(target,float(i)/8.0)+Vector3(0,randf_range(-.32,.32)*boost,randf_range(-.3,.3))
-				var beam=MeshInstance3D.new()
-				var b=BoxMesh.new()
-				b.size=Vector3(.055*boost,.055*boost,last.distance_to(end))
-				beam.mesh=b
-				beam.material_override=material
-				add_child(beam)
-				beam.position=(last+end)*.5
-				beam.look_at(end)
-				var tw=create_tween()
-				tw.tween_property(beam,"scale",Vector3.ZERO,.34)
-				tw.tween_callback(beam.queue_free)
+		var st=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for j in range(8 if kind=="ultimate" else 4):
+			var last=origin+Vector3(0,randf_range(-.2,.2),randf_range(-.2,.2))
+			for i in range(1,12):
+				var fraction=float(i)/11.0
+				var end=origin.lerp(target,fraction)+Vector3(0,randf_range(-.30,.30)*boost,randf_range(-.22,.22))*sin(fraction*PI)
+				if j>=4:end.y+=sin(fraction*PI)*.38*boost
+				var v=(end-last).cross(Vector3(0,0,1)).normalized()*(.014 if j<4 else .008)*boost
+				for point in [last-v,end+v,last+v,last-v,end-v,end+v]:st.add_vertex(point)
 				last=end
+		var obj=MeshInstance3D.new()
+		obj.mesh=st.commit()
+		obj.material_override=material
+		obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(obj)
+		var tw=create_tween()
+		tw.tween_interval(.23)
+		tw.tween_callback(obj.queue_free)
+		burst_disc(origin,c,.40*boost,false)
+		burst_disc((origin+target)*.5,c,.58*boost,false)
 	else:
-		for i in range(18):
-			var fx=MeshInstance3D.new()
+		for i in range(12 if boost<1.5 else 23):
+			var at=origin.lerp(target,float(i)/12.0)+Vector3(randf_range(-.32,.32),randf_range(-.42,.42),randf_range(-.16,.16))
 			if element in [2,5]:
+				var fx=MeshInstance3D.new()
 				var crystal=PrismMesh.new()
-				crystal.size=Vector3(.13,.45,.14)*boost
+				crystal.size=Vector3(.075,.31,.075)*boost
 				fx.mesh=crystal
+				fx.material_override=material
+				fx.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(fx)
+				fx.position=at
+				fx.rotation=Vector3(randf()*PI,randf()*PI,randf()*PI)
+				var tw=create_tween().set_parallel(true)
+				tw.tween_property(fx,"position",at+Vector3(randf_range(-.5,.5),.75,0)*boost,.45)
+				tw.tween_property(fx,"scale",Vector3.ZERO,.45)
+				tw.chain().tween_callback(fx.queue_free)
 			else:
-				var sphere=SphereMesh.new()
-				sphere.radius=.12*boost
-				sphere.height=.24*boost
-				fx.mesh=sphere
-			fx.material_override=material
-			add_child(fx)
-			fx.position=origin.lerp(target,float(i)/18.0)+Vector3(randf_range(-.3,.3),randf_range(-.5,.5),randf_range(-.4,.4))
-			var tw=create_tween().set_parallel(true)
-			var jump=Vector3(randf_range(-.4,.4),1.3*boost,randf_range(-.5,.5))
-			if element==3:jump=-jump*.8
-			tw.tween_property(fx,"position",fx.position+jump,.5)
-			tw.tween_property(fx,"scale",Vector3.ZERO,.5)
-			tw.chain().tween_callback(fx.queue_free)
+				burst_disc(at,c,randf_range(.18,.36)*boost,false)
+	light_flash(target,c,2.4*boost)
 
 func _input(event):
 	if not active or paused or not show_touch: return
