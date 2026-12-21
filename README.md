@@ -1,6 +1,6 @@
 # Stormbound Arena
 
-An original **real-time 3D elemental combat game**, implemented in Godot 4.3+ (tested with Godot 4.8). All fighters and arena meshes are built in code. This first edition uses stylized procedural 3D geometry, not photorealistic rigged characters. No existing WWE game assets, characters, or UI are copied.
+An original **real-time 3D elemental combat game**, implemented in Godot 4.3+ (tested with Godot 4.8). The game now includes six offline-generated skinned humanoid models with real anatomical base geometry, original anime-inspired costumes and hair, and 20-bone skeletons. Arena meshes are built in code. The models are stylized prototypes, not AAA photorealistic art. No existing WWE game assets, characters, or UI are copied.
 
 ## Play on Windows, Linux or macOS
 
@@ -15,7 +15,7 @@ No plugin, Python installation, external art pack, or internet connection is nee
 ## Features
 
 - Real-time 3D models and ten atmospheric arena variations with lighting, geometry and effects.
-- 30 original character variants across six elemental powers, five tiers.
+- 42 original roster entries across six elemental powers and seven tiers, using six base skinned characters with tier-specific material variants.
 - 100 sequential campaign stages with increasing opponent power and boss stages every five fights.
 - Punch, kick, block, jump, heavy smash, combos, three energy-powered attacks, knockback and knockout.
 - Local 1v1, three-fighter tag duel, five-round tournament and training mode.
@@ -53,12 +53,22 @@ Run `godot --headless --path . -- --test`. The built-in smoke test checks roster
 
 ## Visual update and optional rigged character assets
 
-The visual update adds original custom contoured armor meshes, articulated poses with wind-up/strike/recovery phases, textured basalt ruins with animated emissive fissures, chains, elemental lightning mesh effects, additive impact flashes, and a clearer HUD. **These procedural meshes are still placeholders for the realistic hero assets.** The source supports optional imported Mixamo-style skinned GLBs at:
+The visual update adds original custom contoured armor meshes, articulated poses with wind-up/strike/recovery phases, textured basalt ruins with animated emissive fissures, chains, elemental lightning mesh effects, additive impact flashes, and a clearer HUD. The original procedural character meshes remain available as a fallback. The source supports optional imported Mixamo-style skinned GLBs at:
 
 - `assets/characters/hero_0.glb` — Raiden Vale
 - `assets/characters/hero_1.glb` — Kairo Ash
 - `assets/characters/hero_ID.glb` — another roster entry
 
-Use a standing, upright, game-ready character with a humanoid skeleton. The game attempts to map named upper/lower limbs and spine/head bones to the strike pose system, centers and sizes the model, and uses the procedural fighter if it cannot find an imported compatible model. Imported assets must be visually tested for orientation, scale, deformation and animation before release. No external Meshy model is included in this repository until export and integration have been verified.
+Use a standing, upright, game-ready character with a humanoid skeleton. The game attempts to map named upper/lower limbs and spine/head bones to the strike pose system, centers and sizes the model, and uses the procedural fighter if it cannot find an imported compatible model. The included six GLBs use the standard bone names and the shared live posing system. They are generated using the CC0 MakeHuman base mesh. Individual combat poses and skin deformation still need artist polish and device testing. No external Meshy model is included in this repository until export and integration have been verified.
 
 Settings now include Adaptive Quality (reduce internal 3D render resolution when measured FPS is low, recover when stable). It is an optional performance aid, not a guarantee of latency or frame rate. A fixed-FPS movie recording does not demonstrate real-time performance.
+
+## Free local character creation
+
+Install Blender (free) and obtain the MakeHuman CC0 hm08 base OBJ from the MakeHuman Community MPFB2 repository. Generate six new elemental models or any number of local variants with:
+
+`blender -b -t 4 -P tools/generate_fighters.py -- /path/to/base.obj assets/characters 6`
+
+The generator creates fresh material palettes, sculpted hair, costume geometry, weights and a live 20-bone humanoid skeleton per model. This script has no cloud API or per-character credit cost. No AI cloud provider is claimed to be unlimited. Existing character IDs remain stable; models for additional IDs are accepted automatically.
+
+Base mesh: MakeHuman hm08; explicitly dedicated to CC0 in September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier. See https://github.com/makehumancommunity/mpfb2 and https://creativecommons.org/publicdomain/zero/1.0/. Original generation, rigging, clothes and hair geometry are in the tool script.

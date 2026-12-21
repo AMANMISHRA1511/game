@@ -131,6 +131,10 @@ func build(d: Dictionary, upgrades: Array, enemy_scale: float = 1.0):
 	smash_boost = 1.0 + upgrades[4] * 0.13
 	speed_boost = 1.0 + upgrades[3] * 0.045
 	if rig != null: rig.queue_free()
+	imported_skeleton=null
+	imported_model=null
+	arm_bones.clear();elbow_bones.clear();leg_bones.clear();knee_bones.clear();hand_bones.clear();foot_bones.clear();spine_bones.clear()
+	head_bone=-1
 	arms.clear()
 	elbows.clear()
 	legs.clear()
@@ -257,6 +261,7 @@ func model_bounds(n:Node3D) -> AABB:
 
 func load_hero_asset(id: int):
 	var path="res://assets/characters/hero_%d.glb"%id
+	if not ResourceLoader.exists(path):path="res://assets/characters/hero_%d.glb"%(id%6)
 	if not ResourceLoader.exists(path):return
 	var scene=load(path)
 	if not scene is PackedScene:return
@@ -289,6 +294,17 @@ func load_hero_asset(id: int):
 		var k=find_bone([name])
 		if k>=0:spine_bones.append(k)
 	head_bone=find_bone(["head"])
+	if id>=6:
+		for mesh in instance.find_children("*","MeshInstance3D",true,false):
+			for j in range(mesh.mesh.get_surface_count()):
+				var base=mesh.mesh.surface_get_material(j)
+				if not base is StandardMaterial3D:continue
+				var name=base.resource_name.to_lower()
+				if name.contains("armor") or name.contains("fabric") or name.contains("trim") or name.contains("hair"):
+					var altered=base.duplicate()
+					var tint=Color.from_hsv(fmod(Color(data.color).h+floor(id/6.0)*.065,1.0),.48,.74)
+					altered.albedo_color=base.albedo_color.lerp(tint,.25+floor(id/6.0)*.055)
+					mesh.set_surface_override_material(j,altered)
 	var bounds=model_bounds(instance)
 	if bounds.size.y>.01:
 		var factor=2.57/bounds.size.y
@@ -317,10 +333,10 @@ func update_imported_pose():
 	for k in spine_bones:
 		var rest=imported_skeleton.get_bone_global_rest(k).basis
 		var weighted=Basis.from_euler(torso.rotation*.35)
-		imported_skeleton.set_bone_pose_rotation(k,(rest.inverse()*weighted*rest).get_rotation_quaternion())
+		imported_skeleton.set_bone_pose_rotation(k,imported_skeleton.get_bone_pose_rotation(k)*(rest.inverse()*weighted*rest).get_rotation_quaternion())
 	if head_bone>=0:
 		var rest=imported_skeleton.get_bone_global_rest(head_bone).basis
-		imported_skeleton.set_bone_pose_rotation(head_bone,(rest.inverse()*Basis.from_euler(head.rotation)*rest).get_rotation_quaternion())
+		imported_skeleton.set_bone_pose_rotation(head_bone,imported_skeleton.get_bone_pose_rotation(head_bone)*(rest.inverse()*Basis.from_euler(head.rotation)*rest).get_rotation_quaternion())
 	for i in range(2):
 		aim_bone(arm_bones[i],elbow_bones[i],space*(arms[i].global_transform.basis*Vector3.DOWN))
 		aim_bone(elbow_bones[i],hand_bones[i],space*(elbows[i].global_transform.basis*Vector3.DOWN))

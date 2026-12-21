@@ -17,6 +17,8 @@ const Roster = preload("res://scripts/roster.gd")
 const Save = preload("res://scripts/save_data.gd")
 const Lan = preload("res://scripts/lan.gd")
 var roster=Roster.all()
+var shop_page=0
+var select_page=0
 var save=Save.new()
 var lan: Node
 var arena: Node3D
@@ -192,7 +194,7 @@ func main_menu():
 	panel(menu,Vector2(25,25),Vector2(520,670),.94)
 	label(menu,"STORMBOUND",48,Vector2(50,43),Vector2(470,61),Color("#ffcf83"))
 	label(menu,"A R E N A",31,Vector2(52,108),Vector2(465,45),Color("#c9e8ff"))
-	label(menu,"30 fighters  /  100 battles  /  10 realms",18,Vector2(53,165),Vector2(460,36),Color("#a5bdcf"))
+	label(menu,"42 fighters  /  100 battles  /  10 realms",18,Vector2(53,165),Vector2(460,36),Color("#a5bdcf"))
 	var items=[["CAMPAIGN  •  Level "+str(int(save.state.campaign)),Callable(self,"levels_menu")],["LOCAL DUEL",func():selection_menu("duel")],["TAG TEAM 3 VS 3",func():selection_menu("tag")],["TOURNAMENT",func():selection_menu("tournament")],["TRAINING",func():selection_menu("training")],["FIGHTERS & UPGRADES",Callable(self,"shop_menu")],["PHONE CONTROLLERS",Callable(self,"phone_menu")]]
 	for i in range(items.size()):
 		button(menu,items[i][0],Vector2(51,216+i*52),Vector2(462,44),items[i][1])
@@ -248,10 +250,12 @@ func selection_menu(m: String):
 	for player in range(player_count):
 		var x=50+player*594
 		label(menu,"PLAYER "+str(player+1)+"   /   "+roster[selected[player]].name,23,Vector2(x,156),Vector2(558,34),Color(roster[selected[player]].color))
-		for i in range(unlocked.size()):
-			var id=int(unlocked[i])
+		for i in range(mini(30,maxi(0,unlocked.size()-select_page*30))):
+			var id=int(unlocked[i+select_page*30])
 			var name=roster[id].name
 			button(menu,name,Vector2(x+(i%3)*185,199+int(i/3)*34),Vector2(180,31),func():selected[player]=id;selection_menu(mode))
+	if unlocked.size()>30:
+		button(menu,"Roster page "+str(select_page+1),Vector2(540,595),Vector2(230,44),func():select_page=(select_page+1)%ceili(unlocked.size()/30.0);selection_menu(mode))
 	label(menu,"Realm: "+Roster.ARENAS[arena_index],20,Vector2(50,553),Vector2(700,35),Color("#ffd58a"))
 	button(menu,"Change arena",Vector2(50,595),Vector2(240,44),func():arena_index=(arena_index+1)%10;selection_menu(mode),mode=="campaign")
 	button(menu,"Back",Vector2(306,595),Vector2(180,44),main_menu)
@@ -260,16 +264,18 @@ func shop_menu():
 	clear_menu()
 	header("Fighter collection","Unlock a fighter with coins. Select an owned character to improve abilities.")
 	panel(menu,Vector2(28,137),Vector2(1224,515))
-	for i in range(30):
+	for slot in range(mini(30,roster.size()-shop_page*30)):
+		var i=slot+shop_page*30
 		var d=roster[i]
 		var owned=i in save.state.unlocked
 		var text=d.name+"\n"+("OWNED  •  "+d.power if owned else str(d.price)+" coins")
-		var b=button(menu,text,Vector2(48+(i%6)*198,153+int(i/6)*76),Vector2(190,70),func():
+		var b=button(menu,text,Vector2(48+(slot%6)*198,153+int(slot/6)*76),Vector2(190,70),func():
 			if i in save.state.unlocked: upgrade_menu(i)
 			elif save.unlock(i,d.price): menu_message=d.name+" unlocked";shop_menu()
 			else: menu_message="Not enough coins";shop_menu())
 		b.add_theme_color_override("font_color",Color(d.color) if owned else Color("#b6c6d4"))
-	label(menu,menu_message,20,Vector2(270,600),Vector2(940,45),Color("#ffd58a"))
+	button(menu,"Page "+str(shop_page+1)+" / "+str(ceili(roster.size()/30.0)),Vector2(1000,600),Vector2(220,44),func():shop_page=(shop_page+1)%ceili(roster.size()/30.0);shop_menu())
+	label(menu,menu_message,20,Vector2(270,600),Vector2(700,45),Color("#ffd58a"))
 	button(menu,"Back",Vector2(48,600),Vector2(200,44),main_menu)
 func upgrade_menu(id: int):
 	clear_menu()
@@ -352,10 +358,10 @@ func start_fight():
 	var factor=1.0
 	if mode=="campaign":
 		arena_index=int((level-1)/10)%10
-		enemy=(level*7)%30
+		enemy=(level*7)%roster.size()
 		factor=.70+level*.023+(0.34 if level%5==0 else 0.0)
 	elif mode=="tournament":
-		enemy=(tournament_round*5+4)%30
+		enemy=(tournament_round*5+4)%roster.size()
 		factor=.82+tournament_round*.23
 	make_arena(arena_index)
 	p=[make_fighter(selected[0],0),make_fighter(enemy,1,factor,mode in ["duel","tag","training"])]
@@ -700,7 +706,7 @@ func play_hit(force:float):
 	for a in voices:
 		if not a.playing:a.stream=stream;a.play();break
 func self_test():
-	assert(roster.size()==30)
+	assert(roster.size()==42)
 	assert(Roster.ARENAS.size()==10)
 	assert(save.unlock(3,800))
 	assert(save.improve(0,0))
