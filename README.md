@@ -72,3 +72,38 @@ Install Blender (free) and obtain the MakeHuman CC0 hm08 base OBJ from the MakeH
 The generator creates fresh material palettes, sculpted hair, costume geometry, weights and a live 20-bone humanoid skeleton per model. This script has no cloud API or per-character credit cost. No AI cloud provider is claimed to be unlimited. Existing character IDs remain stable; models for additional IDs are accepted automatically.
 
 Base mesh: MakeHuman hm08; explicitly dedicated to CC0 in September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier. See https://github.com/makehumancommunity/mpfb2 and https://creativecommons.org/publicdomain/zero/1.0/. Original generation, rigging, clothes and hair geometry are in the tool script.
+
+## Champion visual pass
+
+Raiden Vale and Kairo Ash now have separate 50-bone sculpted humanoids using the
+MakeHuman CC0 hm08 mesh, adult male and muscular targets, optional pectoral,
+dorsi, arm and V-shape targets, and CC0 anatomical vertex weights. The generator
+adds hand-finger articulation, closed fighting fists, modeled hair locks,
+layered leather and metal armor, cloth panels and a compact material-specific
+surface shader. Other roster members retain the earlier elemental variants.
+The volcanic arena has more fractured geometry, asymmetric cascades and warm/cool
+lighting. The combat camera is closer, with a smaller HUD.
+
+To regenerate the two models, obtain the source files from
+https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
+and the hm08 base mesh from https://github.com/makehumancommunity/mpfb2 :
+rename `caucasian-male-young.target` to `male.target`, rename
+`universal-male-young-maxmuscle-averageweight.target` to `muscle.target`, and
+copy `default_weights.mhw` as `weights.json`. Optional additional morph targets
+are named in `tools/generate_champions.py`. All source data used here is CC0.
+Then run:
+```
+blender -b -t 4 -P tools/generate_champions.py -- /path/to/base.obj /path/to/targets assets/characters
+python tools/fix_champion_materials.py
+godot --headless --editor --import --quit
+godot --headless -- --test
+```
+
+The actual game can be captured with normal scripted training inputs using
+`godot --path . --write-movie demo.avi --fixed-fps 60 --quit-after 480 -- --demo-capture`.
+This records the playable game simulation, not a pre-rendered animation. The
+capture is fixed-rate/offline; it is not a real-time device performance test.
+The current artwork is still a non-photorealistic development build. A final
+AAA-quality fighting game requires professional production-ready character meshes,
+skin/cloth/armor texture maps, mocap or hand-authored animation clips, and
+testing on the actual target phone and TV hardware.

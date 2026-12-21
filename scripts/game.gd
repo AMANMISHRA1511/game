@@ -16,6 +16,11 @@ const Arena = preload("res://scripts/arena.gd")
 const Roster = preload("res://scripts/roster.gd")
 const Save = preload("res://scripts/save_data.gd")
 const Lan = preload("res://scripts/lan.gd")
+# Reproducible gameplay capture using normal combat input handling.
+var recording="--demo-capture" in OS.get_cmdline_user_args()
+var demo_clock=0.0
+var demo_actions=[[.75,0,"punch"],[1.55,1,"kick"],[2.55,0,"smash"],[3.65,1,"s1"],[4.85,0,"s2"],[6.20,0,"ultimate"]]
+var demo_at=0
 var roster=Roster.all()
 var shop_page=0
 var select_page=0
@@ -74,7 +79,7 @@ func _ready():
 	add_child(camera)
 	camera.position=Vector3(0,3.0,8.6)
 	camera.look_at(Vector3(0,1.3,0))
-	camera.fov=41
+	camera.fov=42
 	camera.current=true
 	lan=Lan.new()
 	add_child(lan)
@@ -93,6 +98,17 @@ func _ready():
 		voices.append(v)
 	setup_preview()
 	main_menu()
+	if recording:
+		mode="training"
+		show_touch=false
+		start_fight()
+		countdown=.18
+		p[0].position.x=-.83
+		p[1].position.x=.83
+		p[0].power=100
+		p[1].power=100
+		camera.position=Vector3(0,1.79,5.40)
+		camera.look_at(Vector3(0,1.27,0))
 	if "--test" in OS.get_cmdline_user_args(): call_deferred("self_test")
 	if "--lan-test" in OS.get_cmdline_user_args():
 		print(lan.start());print("LAN_CODE="+lan.code)
@@ -311,27 +327,27 @@ func setup_hud():
 	power_bars.clear()
 	fighter_labels.clear()
 	power_labels.clear()
-	panel(hud,Vector2(20,17),Vector2(1240,110),.90)
+	panel(hud,Vector2(20,12),Vector2(1240,87),.72)
 	for i in range(2):
-		var x=40 if i==0 else 765
-		fighter_labels.append(label(hud,"",25,Vector2(x,25),Vector2(475,40),Color("#e9f3ff")))
-		health_bars.append(make_bar(hud,Vector2(x,69),Vector2(475,24),Color("#d8a65f")))
-		power_bars.append(make_bar(hud,Vector2(x,97),Vector2(475,10),Color(p[i].data.color)))
-		power_labels.append(label(hud,"",18,Vector2(x,107),Vector2(475,23),Color(p[i].data.color)))
-	time_label=label(hud,"99",41,Vector2(550,34),Vector2(180,64),Color("#ffe3a9"),HORIZONTAL_ALIGNMENT_CENTER)
-	banner=label(hud,"",43,Vector2(225,185),Vector2(830,95),Color("#fff2ce"),HORIZONTAL_ALIGNMENT_CENTER)
+		var x=43 if i==0 else 762
+		fighter_labels.append(label(hud,"",23,Vector2(x,14),Vector2(475,34),Color("#e9f3ff")))
+		health_bars.append(make_bar(hud,Vector2(x,48),Vector2(475,20),Color("#d7a447")))
+		power_bars.append(make_bar(hud,Vector2(x,74),Vector2(475,8),Color(p[i].data.color)))
+		power_labels.append(label(hud,"",14,Vector2(x,88),Vector2(475,20),Color(p[i].data.color)))
+	time_label=label(hud,"99",37,Vector2(550,18),Vector2(180,60),Color("#ffe3a9"),HORIZONTAL_ALIGNMENT_CENTER)
+	banner=label(hud,"",43,Vector2(225,111),Vector2(830,72),Color("#fff2ce"),HORIZONTAL_ALIGNMENT_CENTER)
 	banner.add_theme_color_override("font_outline_color",Color("#131724"))
 	banner.add_theme_constant_override("outline_size",9)
-	notice=label(hud,"",23,Vector2(160,285),Vector2(960,48),Color("#d7f5ff"),HORIZONTAL_ALIGNMENT_CENTER)
+	notice=label(hud,"",23,Vector2(160,186),Vector2(960,39),Color("#d7f5ff"),HORIZONTAL_ALIGNMENT_CENTER)
 	notice.add_theme_constant_override("outline_size",6)
-	label(hud,mode.to_upper()+"  •  "+Roster.ARENAS[arena_index]+("  /  Fight "+str(level) if mode=="campaign" else ""),17,Vector2(235,145),Vector2(810,32),Color("#c9d5e5"),HORIZONTAL_ALIGNMENT_CENTER)
-	button(hud,"II",Vector2(601,105),Vector2(76,37),pause_game)
+	label(hud,mode.to_upper()+"  •  "+Roster.ARENAS[arena_index]+("  /  Fight "+str(level) if mode=="campaign" else ""),14,Vector2(235,102),Vector2(810,27),Color("#c9d5e5"),HORIZONTAL_ALIGNMENT_CENTER)
+	button(hud,"II",Vector2(610,68),Vector2(60,28),pause_game)
 	if show_touch:
 		touch_controls(0,Vector2(20,560))
 		if mode in ["duel","tag"]: touch_controls(1,Vector2(655,560))
 	else:
-		panel(hud,Vector2(20,657),Vector2(1240,50),.88)
-		label(hud,"A/D MOVE   F/G ATTACK   S BLOCK   H SMASH   Q/E/R POWERS   T TAG",17,Vector2(25,665),Vector2(1230,35),Color("#c8daed"),HORIZONTAL_ALIGNMENT_CENTER)
+		panel(hud,Vector2(20,677),Vector2(1240,32),.48)
+		label(hud,"A/D MOVE   F/G STRIKE   S GUARD   H SMASH   Q/E/R POWERS",14,Vector2(25,677),Vector2(1230,32),Color("#c8daed"),HORIZONTAL_ALIGNMENT_CENTER)
 func touch_controls(who: int, origin: Vector2):
 	var actions=[["◀","left"],["▶","right"],["JUMP","jump"],["BLOCK","block"],["PUNCH","punch"],["KICK","kick"],["SMASH","smash"],["I","s1"],["II","s2"],["ULT","ultimate"],["TAG","tag"]]
 	for i in range(actions.size()):
@@ -476,6 +492,22 @@ func _process(delta):
 			elif fps>=59 and get_viewport().scaling_3d_scale<.80:
 				get_viewport().scaling_3d_scale=minf(.80,get_viewport().scaling_3d_scale+.05)
 	if p.size()!=2:return
+	if recording and active:
+		demo_clock+=delta
+		if countdown<=0:
+			for who in range(2):
+				touch[who].erase("left")
+				touch[who].erase("right")
+			if absf(p[0].position.x-p[1].position.x)>1.47 and p[0].attack=="" and p[1].attack=="":
+				touch[0]["right"]=true
+				touch[1]["left"]=true
+			if demo_at<demo_actions.size() and demo_clock>=demo_actions[demo_at][0]:
+				var who=demo_actions[demo_at][1]
+				var act=demo_actions[demo_at][2]
+				if act in ["s1","s2","ultimate"]:p[who].power=100.0
+				attempt(who,act)
+				print("DEMO ",demo_clock," ",who," ",act," actual=",p[who].attack)
+				demo_at+=1
 	for f in p:
 		if not paused:f.animate(delta)
 	if not active:
@@ -556,10 +588,10 @@ func _process(delta):
 	cam_zoom=move_toward(cam_zoom,0,delta*.8)
 	var cx=(p[0].position.x+p[1].position.x)*.5
 	var dist=absf(p[0].position.x-p[1].position.x)
-	camera.position.x=lerpf(camera.position.x,cx,delta*4)+randf_range(-shake,shake)*.12
-	camera.position.z=lerpf(camera.position.z,6.20+dist*.27-cam_zoom*.65,delta*4)
-	camera.position.y=lerpf(camera.position.y,2.25+cam_zoom*.35,delta*4)
-	camera.look_at(Vector3(cx,1.30,0))
+	camera.position.x=lerpf(camera.position.x,cx,delta*4)+sin(Time.get_ticks_msec()*.04)*shake*.055
+	camera.position.z=lerpf(camera.position.z,4.75+dist*.23-cam_zoom*.35,delta*4)
+	camera.position.y=lerpf(camera.position.y,1.72+cam_zoom*.24,delta*4)
+	camera.look_at(Vector3(cx,1.27,0))
 	update_hud()
 func update_hud():
 	if not is_instance_valid(hud):return

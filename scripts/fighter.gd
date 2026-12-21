@@ -44,6 +44,8 @@ var hand_bones=[]
 var foot_bones=[]
 var spine_bones=[]
 var head_bone=-1
+var energy_mats:Array[ShaderMaterial]=[]
+const CHAMPION_SHADER=preload("res://assets/shaders/champion.gdshader")
 
 func mat(c: Color, metal: float = 0.0, emit: float = 0.0) -> StandardMaterial3D:
 	var m = StandardMaterial3D.new()
@@ -133,6 +135,7 @@ func build(d: Dictionary, upgrades: Array, enemy_scale: float = 1.0):
 	if rig != null: rig.queue_free()
 	imported_skeleton=null
 	imported_model=null
+	energy_mats.clear()
 	arm_bones.clear();elbow_bones.clear();leg_bones.clear();knee_bones.clear();hand_bones.clear();foot_bones.clear();spine_bones.clear()
 	head_bone=-1
 	arms.clear()
@@ -294,16 +297,39 @@ func load_hero_asset(id: int):
 		var k=find_bone([name])
 		if k>=0:spine_bones.append(k)
 	head_bone=find_bone(["head"])
-	if id>=6:
+	# Render the new main champions with material-specific surface detail.
+	if id%6<2:
 		for mesh in instance.find_children("*","MeshInstance3D",true,false):
 			for j in range(mesh.mesh.get_surface_count()):
 				var base=mesh.mesh.surface_get_material(j)
 				if not base is StandardMaterial3D:continue
 				var name=base.resource_name.to_lower()
-				if name.contains("armor") or name.contains("fabric") or name.contains("trim") or name.contains("hair"):
-					var altered=base.duplicate()
-					var tint=Color.from_hsv(fmod(Color(data.color).h+floor(id/6.0)*.065,1.0),.48,.74)
-					altered.albedo_color=base.albedo_color.lerp(tint,.25+floor(id/6.0)*.055)
+				var kind=5
+				if name.contains("skin") or name.contains("lip"):kind=0
+				elif name.contains("fabric"):kind=1
+				elif name.contains("leather"):kind=2
+				elif name.contains("armor") or name.contains("trim") or name.contains("steel"):kind=3
+				elif name.contains("hair"):kind=4
+				if kind==5:continue
+				var shader_mat=ShaderMaterial.new()
+				shader_mat.shader=CHAMPION_SHADER
+				var color=base.albedo_color
+				if id>=6 and kind in [1,3,4]:color=color.lerp(Color(data.color).darkened(.42),.12+floor(id/6.0)*.05)
+				shader_mat.set_shader_parameter("tint",color)
+				shader_mat.set_shader_parameter("element_color",Color(data.color))
+				shader_mat.set_shader_parameter("surface_kind",kind)
+				shader_mat.set_shader_parameter("metalness",base.metallic*.76)
+				shader_mat.set_shader_parameter("base_roughness",base.roughness)
+				mesh.set_surface_override_material(j,shader_mat)
+				if kind==0:energy_mats.append(shader_mat)
+	elif id>=6:
+		for mesh in instance.find_children("*","MeshInstance3D",true,false):
+			for j in range(mesh.mesh.get_surface_count()):
+				var base=mesh.mesh.surface_get_material(j)
+				if not base is StandardMaterial3D:continue
+				var altered=base.duplicate()
+				if base.resource_name.to_lower().contains("armor") or base.resource_name.to_lower().contains("fabric"):
+					altered.albedo_color=base.albedo_color.lerp(Color(data.color).darkened(.40),.30)
 					mesh.set_surface_override_material(j,altered)
 	var bounds=model_bounds(instance)
 	if bounds.size.y>.01:
@@ -313,7 +339,9 @@ func load_hero_asset(id: int):
 		instance.position.x=-(bounds.position.x+bounds.size.x*.5)*factor
 		instance.position.z=-(bounds.position.z+bounds.size.z*.5)*factor
 	for node in rig.find_children("*","MeshInstance3D",true,false):
-		if not instance.is_ancestor_of(node):node.hide()
+		if not instance.is_ancestor_of(node):
+			node.hide()
+			node.queue_free()
 	print("Imported hero ",id," bones=",imported_skeleton.get_bone_count()," arm=",arm_bones," elbow=",elbow_bones," leg=",leg_bones," knee=",knee_bones)
 
 func aim_bone(index:int, child:int, target:Vector3):
@@ -366,6 +394,8 @@ func receive(damage: float, heavy: bool) -> float:
 
 func animate(delta: float):
 	clock += delta
+	for energy_mat in energy_mats:
+		energy_mat.set_shader_parameter("energy_level",1.0 if attack in ["s1","s2","ultimate"] else power/175.0)
 	if is_instance_valid(aura): aura.scale=Vector3.ONE*(1.0+sin(clock*3)*.10)
 	stun=maxf(0.0,stun-delta)
 	combo_timer=maxf(0.0,combo_timer-delta)
@@ -379,19 +409,19 @@ func animate(delta: float):
 	var wind=sin(clampf(t/.24,0,1)*PI)*float(t<.24)
 	var strike=sin(clampf((t-.21)/.44,0,1)*PI)
 	var recover=smoothstep(.63,1.0,t)
-	var root_y=-.02+breath*.017
+	var root_y=-.13+breath*.012
 	rig.position.y=root_y+(sin(jumping*PI/.65)*.67 if jumping>0 else 0.0)
 	if hp>0:
 		rig.rotation.y=lerp_angle(rig.rotation.y,facing*PI*.37,minf(1.0,delta*13))
 		rig.rotation.z=lerpf(rig.rotation.z,0.0,minf(delta*7,1))
-	torso.rotation=Vector3(.11+breath*.018,-.10,.0)
-	head.rotation=Vector3(-.055,.10,0)
+	torso.rotation=Vector3(.065+breath*.018,-.17,.0)
+	head.rotation=Vector3(.04,.09,0)
 	for i in range(2):
 		var side=-1 if i==0 else 1
-		arms[i].rotation=Vector3(-.65+gait*.25*side,-side*.10,side*.12)
-		elbows[i].rotation=Vector3(-1.18,0,side*.10)
-		legs[i].rotation=Vector3(-.12+gait*.42*side+(0.18 if i==0 else -.12),0,side*.075)
-		knees[i].rotation=Vector3(.18+maxf(0,-gait*.55*side),0,0)
+		arms[i].rotation=Vector3(-.84+gait*.25*side,-side*.20,side*.16)
+		elbows[i].rotation=Vector3(-1.62,0,side*.13)
+		legs[i].rotation=Vector3(-.31+gait*.42*side+(0.23 if i==0 else -.15),0,side*.15)
+		knees[i].rotation=Vector3(.37+maxf(0,-gait*.55*side),0,0)
 	if blocking:
 		for i in range(2):
 			arms[i].rotation.x=-1.24
@@ -404,8 +434,8 @@ func animate(delta: float):
 			"punch":
 				var hand=combo%2
 				var side=-1 if hand==0 else 1
-				arms[hand].rotation.x=-.61+wind*.56-strike*1.10
-				elbows[hand].rotation.x=lerpf(-1.18,-.06,strike)
+				arms[hand].rotation.x=-.84+wind*.86-strike*.94
+				elbows[hand].rotation.x=lerpf(-1.62,-.10,strike)
 				torso.rotation.y=-side*(strike*.63-wind*.44)
 				torso.rotation.x=.11+strike*.30
 				head.rotation.y=side*strike*.27
