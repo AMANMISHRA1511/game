@@ -140,3 +140,44 @@ Smoke test: godot --headless --path . -- --test. Automated coverage includes
 attack damage, parry, guard break, combo buffer, special attack, character
 tag, menus, unlock/upgrade, and LAN start. Actual real-time 60 FPS remains
 hardware dependent; the recorded gameplay uses deterministic fixed-rate capture.
+
+## Cinematic edition — art and power pass
+
+The Cinder Citadel arena and two lead champions (Raiden Vale and Kairo Ash,
+plus their tier variants) have a substantially different visual treatment.
+They use 50-bone original humanoid meshes with broader silhouettes, newly
+fitted MakeHuman hairstyle meshes, photo-derived 2048px skin albedo,
+metallic gauntlet shells, layered belts and armor details. Other elemental
+base meshes still use the earlier art, and all keep the shared animation
+system. The new arena uses a generated original environment image only for
+distant scenery on a backdrop plane; combatants, ground pavers, nearby ruins,
+chains, lava, shadows, particles and combat are live 3D geometry and shaders.
+
+The cinematic post-processing pass applies mild glow, grading and vignette;
+power attacks now include an actual impact-triggered flame stream, denser
+branching lightning, moving charge sparks and expanding 3D ground shock rings.
+Adaptive Quality in Settings disables the optional grading pass and scales
+the 3D resolution when needed. The game still uses the cross-platform Godot
+Compatibility renderer; visual fidelity and real-time frame rate depend on
+hardware. No native phone/TV package or real-time hardware certification is
+implied by the offline video capture.
+
+New character material assets are CC0 MakeHuman system assets:
+https://static.makehumancommunity.org/about/license.html and
+https://www.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html.
+Photo-derived skin maps: young_lightskinned_male_diffuse.png,
+middleage_lightskinned_male_diffuse.png; fitted hair: short03 and short01
+(system meshes and diffuse maps). Source files were obtained from the
+MakeHuman legacy public asset mirror:
+https://download.tuxfamily.org/makehuman/assets/1.2/base/.
+The character generator `tools/generate_highend.py` takes the CC0 base OBJ,
+the target/weights folder, the character output folder, and a folder containing
+short01/short03 OBJ and MHCLO files. The included GLBs are already built;
+the game requires no network or generator at runtime. The volcanic backdrop
+is an original generated asset, not a screenshot or artwork copied from
+another game.
+
+The visual upgrade is a playable development build, not AAA production art.
+The preview video is fixed-step Godot footage recorded at 60 frames/sec,
+not a real-time performance measurement. Smoke tests exercise combat,
+unlocking, progression, parry, guard break, tag team and LAN initialization.

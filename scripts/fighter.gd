@@ -56,6 +56,7 @@ var spine_bones=[]
 var head_bone=-1
 var energy_mats:Array[ShaderMaterial]=[]
 const CHAMPION_SHADER=preload("res://assets/shaders/champion.gdshader")
+const HAIR_SHADER=preload("res://assets/shaders/hair.gdshader")
 
 func mat(c: Color, metal: float = 0.0, emit: float = 0.0) -> StandardMaterial3D:
 	var m = StandardMaterial3D.new()
@@ -321,6 +322,13 @@ func load_hero_asset(id: int):
 				elif name.contains("armor") or name.contains("trim") or name.contains("steel"):kind=3
 				elif name.contains("hair"):kind=4
 				if kind==5:continue
+				if name=="hair0":
+					var hairmat=ShaderMaterial.new()
+					hairmat.shader=HAIR_SHADER
+					hairmat.set_shader_parameter("strands",preload("res://assets/textures/hair_storm.webp") if id%6==0 else preload("res://assets/textures/hair_ember.webp"))
+					hairmat.set_shader_parameter("silver",id%6==0)
+					mesh.set_surface_override_material(j,hairmat)
+					continue
 				var shader_mat=ShaderMaterial.new()
 				shader_mat.shader=CHAMPION_SHADER
 				var color=base.albedo_color
@@ -328,8 +336,9 @@ func load_hero_asset(id: int):
 				shader_mat.set_shader_parameter("tint",color)
 				shader_mat.set_shader_parameter("element_color",Color(data.color))
 				shader_mat.set_shader_parameter("surface_kind",kind)
-				shader_mat.set_shader_parameter("metalness",base.metallic*.76)
+				shader_mat.set_shader_parameter("metalness",base.metallic*.88)
 				shader_mat.set_shader_parameter("base_roughness",base.roughness)
+				if kind==0:shader_mat.set_shader_parameter("skin_albedo",preload("res://assets/textures/skin_storm.webp") if id%6==0 else preload("res://assets/textures/skin_ember.webp"))
 				if kind in [1,2,3]:
 					var names=["burlap","leather","iron"]
 					shader_mat.set_shader_parameter("detail_albedo",load("res://assets/textures/"+names[kind-1]+"_color.webp"))
@@ -460,10 +469,10 @@ func animate(delta: float):
 	var wind=sin(clampf(t/.24,0,1)*PI)*float(t<.24)
 	var strike=sin(clampf((t-.21)/.44,0,1)*PI)
 	var recover=smoothstep(.63,1.0,t)
-	var root_y=-.13+breath*.012
+	var root_y=-.080+breath*.008
 	rig.position.y=root_y+(sin(jumping*PI/.65)*.67 if jumping>0 else 0.0)
 	if hp>0:
-		rig.rotation.y=lerp_angle(rig.rotation.y,facing*PI*.37,minf(1.0,delta*13))
+		rig.rotation.y=lerp_angle(rig.rotation.y,facing*PI*.31,minf(1.0,delta*13))
 		rig.rotation.z=lerpf(rig.rotation.z,0.0,minf(delta*7,1))
 	torso.rotation=Vector3(.065+breath*.018,-.17,.0)
 	head.rotation=Vector3(.04,.09,0)
@@ -471,8 +480,8 @@ func animate(delta: float):
 		var side=-1 if i==0 else 1
 		arms[i].rotation=Vector3(-.84+gait*.25*side,-side*.20,side*.16)
 		elbows[i].rotation=Vector3(-1.62,0,side*.13)
-		legs[i].rotation=Vector3(-.31+gait*.42*side+(0.23 if i==0 else -.15),0,side*.15)
-		knees[i].rotation=Vector3(.37+maxf(0,-gait*.55*side),0,0)
+		legs[i].rotation=Vector3(-.36+gait*.42*side+(0.23 if i==0 else -.15),0,side*.15)
+		knees[i].rotation=Vector3(.46+maxf(0,-gait*.55*side),0,0)
 	if blocking:
 		for i in range(2):
 			arms[i].rotation.x=-1.24

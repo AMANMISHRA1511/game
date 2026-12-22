@@ -19,7 +19,7 @@ const Lan = preload("res://scripts/lan.gd")
 # Reproducible gameplay capture using normal combat input handling.
 var recording="--demo-capture" in OS.get_cmdline_user_args()
 var demo_clock=0.0
-var demo_actions=[[.75,0,"punch"],[1.55,1,"kick"],[2.55,0,"smash"],[3.65,1,"s1"],[4.85,0,"s2"],[6.20,0,"ultimate"]]
+var demo_actions=[[.65,0,"punch"],[1.48,1,"kick"],[2.35,0,"smash"],[3.40,1,"s1"],[4.55,0,"s2"],[5.90,0,"ultimate"]]
 var demo_at=0
 var roster=Roster.all()
 var shop_page=0
@@ -52,6 +52,8 @@ var touch=[{},{}]
 var health_bars=[]
 var guard_bars=[]
 var impact_pause=0.0
+var charge_mesh:Mesh
+var charge_nodes:Dictionary={}
 var power_bars=[]
 var fighter_labels=[]
 var power_labels=[]
@@ -66,6 +68,7 @@ var voices=[]
 var sound_on=true
 var show_touch=true
 var performance_mode=false
+var post_screen:ColorRect
 var perf_clock=0.0
 var perf_samples=0
 var swipe={}
@@ -81,12 +84,24 @@ func _ready():
 	add_child(camera)
 	camera.position=Vector3(0,3.0,8.6)
 	camera.look_at(Vector3(0,1.3,0))
-	camera.fov=42
+	camera.fov=39
 	camera.current=true
 	lan=Lan.new()
 	add_child(lan)
 	lan.command.connect(_remote)
+	var graded=CanvasLayer.new()
+	graded.layer=0
+	add_child(graded)
+	var screen=ColorRect.new()
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var grade=ShaderMaterial.new()
+	grade.shader=preload("res://assets/shaders/cinematic.gdshader")
+	screen.material=grade
+	graded.add_child(screen)
+	post_screen=screen
 	var canvas=CanvasLayer.new()
+	canvas.layer=1
 	add_child(canvas)
 	ui=Control.new()
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -190,7 +205,7 @@ func make_fighter(id: int, who: int, scale_hp=1.0, upgraded=true):
 	add_child(f)
 	f.build(roster[id],save.upgrades(id) if upgraded else [0,0,0,0,0],scale_hp)
 	f.facing=1.0 if who==0 else -1.0
-	f.rig.rotation.y=f.facing*PI*.39
+	f.rig.rotation.y=f.facing*PI*.31
 	f.position=Vector3(-2.05 if who==0 else 2.05,0,0)
 	if id in save.state.auras: f.add_aura()
 	return f
@@ -330,11 +345,11 @@ func setup_hud():
 	power_bars.clear()
 	fighter_labels.clear()
 	power_labels.clear()
-	panel(hud,Vector2(20,12),Vector2(1240,87),.72)
+	panel(hud,Vector2(20,12),Vector2(1240,84),.58)
 	for i in range(2):
 		var x=43 if i==0 else 762
 		fighter_labels.append(label(hud,"",23,Vector2(x,14),Vector2(475,34),Color("#e9f3ff")))
-		health_bars.append(make_bar(hud,Vector2(x,48),Vector2(475,20),Color("#d7a447")))
+		health_bars.append(make_bar(hud,Vector2(x,48),Vector2(475,20),Color("#f0bd52")))
 		guard_bars.append(make_bar(hud,Vector2(x,69),Vector2(475,4),Color("#a6e3d1")))
 		power_bars.append(make_bar(hud,Vector2(x,76),Vector2(475,8),Color(p[i].data.color)))
 		power_labels.append(label(hud,"",14,Vector2(x,88),Vector2(475,20),Color(p[i].data.color)))
@@ -361,6 +376,7 @@ func touch_controls(who: int, origin: Vector2):
 		b.button_down.connect(func():touch[who][act]=true;attempt(who,act))
 		b.button_up.connect(func():touch[who].erase(act))
 func start_fight():
+	charge_nodes.clear()
 	impact_pause=0.0
 	clear_menu()
 	clear_fighters()
@@ -439,6 +455,9 @@ func attempt(who:int, act:String):
 func tag(who:int, forced:bool):
 	if not team_mode: return false
 	var old=p[who]
+	if charge_nodes.has(old.get_instance_id()):
+		charge_nodes[old.get_instance_id()].queue_free()
+		charge_nodes.erase(old.get_instance_id())
 	if not forced and (old.attack!="" or old.stun>0):return false
 	team_hp[who][team_index[who]]=old.hp
 	var next=-1
@@ -483,8 +502,50 @@ func ai(delta):
 	elif ai_action=="block":f.set_guard(true)
 func apply_quality():
 	get_viewport().scaling_3d_scale=.80 if performance_mode else 1.0
+	if is_instance_valid(post_screen):post_screen.visible=not performance_mode
 	perf_clock=0.0
 	perf_samples=0
+
+func show_charge(f):
+	var charging=f.attack in ["s1","s2","ultimate"] and f.attack_time<f.duration*.42
+	var id=f.get_instance_id()
+	if not charging:
+		if charge_nodes.has(id):
+			charge_nodes[id].queue_free()
+			charge_nodes.erase(id)
+		return
+	if not charge_nodes.has(id):
+		var node=Node3D.new()
+		f.add_child(node)
+		charge_nodes[id]=node
+		var color=Color(f.data.color)
+		var glow=StandardMaterial3D.new()
+		glow.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color=color.lightened(.50)
+		glow.emission_enabled=true
+		glow.emission=color
+		glow.emission_energy_multiplier=2.4
+		if charge_mesh==null:
+			var m=SphereMesh.new()
+			m.radius=.035
+			m.height=.070
+			m.radial_segments=8
+			m.rings=5
+			charge_mesh=m
+		for j in range(15):
+			var spark=MeshInstance3D.new()
+			spark.mesh=charge_mesh
+			spark.material_override=glow
+			spark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(spark)
+	var root=charge_nodes[id]
+	var t=f.attack_time/maxf(.01,f.duration*.42)
+	for j in range(root.get_child_count()):
+		var n=root.get_child(j)
+		var angle=f.clock*9.5+j*TAU/15
+		var r=(.64+.17*sin(j*3.7))*(1.1-t*.40)
+		n.position=Vector3(cos(angle)*r,1.1+sin(angle*1.7+j)*.64,sin(angle)*r*.65)
+		n.scale=Vector3(.8,1.4+.8*sin(angle),.8)*(1.0+t*.55)
 
 func _process(delta):
 	if performance_mode and active:
@@ -518,7 +579,7 @@ func _process(delta):
 		update_hud()
 		return
 	for f in p:
-		if not paused:f.animate(delta)
+		if not paused:f.animate(delta);show_charge(f)
 	if not active:
 		camera.position.x=lerpf(camera.position.x,0.0,delta*3)
 		camera.look_at(Vector3(0,1.3,0))
@@ -606,9 +667,9 @@ func _process(delta):
 	var cx=(p[0].position.x+p[1].position.x)*.5
 	var dist=absf(p[0].position.x-p[1].position.x)
 	camera.position.x=lerpf(camera.position.x,cx,delta*4)+sin(Time.get_ticks_msec()*.04)*shake*.055
-	camera.position.z=lerpf(camera.position.z,4.28+dist*.23-cam_zoom*.32,delta*4)
-	camera.position.y=lerpf(camera.position.y,1.72+cam_zoom*.24,delta*4)
-	camera.look_at(Vector3(cx,1.27,0))
+	camera.position.z=lerpf(camera.position.z,4.70+dist*.22-cam_zoom*.38,delta*4)
+	camera.position.y=lerpf(camera.position.y,1.60+cam_zoom*.22,delta*4)
+	camera.look_at(Vector3(cx,1.30,0))
 	update_hud()
 func update_hud():
 	if not is_instance_valid(hud):return
@@ -813,8 +874,76 @@ func bolt_segment(core:SurfaceTool,glow:SurfaceTool,a:Vector3,b:Vector3,width:fl
 		var v=normal*float(pair[1])
 		for point in [a-v,b+v,a+v,a-v,b-v,b+v]:pair[0].add_vertex(point)
 
+# A textured flowing, tapered slab of hot plasma, plus two crossing planes
+# and a ground-level shockwave. It is spawned by the normal hit resolver.
+func flame_stream(origin:Vector3,target:Vector3,color:Color,boost:float):
+	var sh=Shader.new()
+	sh.code="""shader_type spatial;
+render_mode unshaded,blend_add,depth_draw_never,cull_disabled;
+uniform vec4 fire:source_color;
+uniform float fade=1.0;
+float h(vec2 p){return fract(sin(dot(p,vec2(113.4,237.1)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+void fragment(){
+ vec2 uv=UV;
+ float wind=n(vec2(uv.x*12.-TIME*17.,uv.y*7.))*.38+n(vec2(uv.x*29.-TIME*25.,uv.y*18.))*.17;
+ float band=1.-abs(uv.y*2.-1.+sin(uv.x*19.-TIME*13.)*.11);
+ float end=sin(uv.x*3.14159265);
+ float flame=smoothstep(.40,.79,band+wind-.28)*pow(max(0.,end),.42);
+ vec3 c=mix(fire.rgb,vec3(1.,.83,.38),smoothstep(.35,.91,flame));
+ ALBEDO=c*1.5;
+ ALPHA=flame*fade*.82;
+}
+"""
+	var m=ShaderMaterial.new()
+	m.shader=sh
+	m.set_shader_parameter("fire",color)
+	var d=target-origin
+	for j in range(2):
+		var q=QuadMesh.new()
+		q.size=Vector2(d.length()+.48,.75*boost)
+		var obj=MeshInstance3D.new()
+		obj.mesh=q
+		obj.material_override=m
+		obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(obj)
+		obj.position=(origin+target)*.5
+		obj.rotation=Vector3(PI*.35*j,0,atan2(d.y,d.x))
+		var tw=create_tween()
+		tw.tween_method(func(v):m.set_shader_parameter("fade",v),1.0,0.0,.45)
+		tw.tween_callback(obj.queue_free)
+
+func ground_shock(center:Vector3,color:Color,boost:float):
+	var ring=TorusMesh.new()
+	ring.inner_radius=.55
+	ring.outer_radius=.58
+	ring.rings=36
+	ring.ring_segments=6
+	var obj=MeshInstance3D.new()
+	obj.mesh=ring
+	var mat=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color=Color(color.r,color.g,color.b,.72)
+	mat.emission_enabled=true
+	mat.emission=color
+	mat.emission_energy_multiplier=2.2
+	obj.material_override=mat
+	obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(obj)
+	obj.position=Vector3(center.x,.075,center.z)
+	obj.scale=Vector3(.3,.5,.3)
+	var tw=create_tween().set_parallel(true)
+	tw.tween_property(obj,"scale",Vector3(2.7*boost,.48,2.7*boost),.61)
+	tw.tween_property(mat,"albedo_color",Color(color.r,color.g,color.b,0),.61)
+	tw.chain().tween_callback(obj.queue_free)
+
+
 func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String):
-	var boost=2.0 if kind=="ultimate" else 1.0
+	var boost=1.9 if kind=="ultimate" else 1.3 if kind=="s2" else 1.0
+	ground_shock(target,c,boost)
+	if kind in ["s2","ultimate"]:ground_shock(origin,c,boost*.8)
 	var material=StandardMaterial3D.new()
 	material.albedo_color=c.lightened(.72)
 	material.emission_enabled=true
@@ -827,16 +956,16 @@ func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String)
 		var glow=SurfaceTool.new()
 		core.begin(Mesh.PRIMITIVE_TRIANGLES)
 		glow.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for j in range(5 if kind=="ultimate" else 3):
+		for j in range(8 if kind=="ultimate" else 4):
 			var start=origin+Vector3(0,randf_range(-.14,.14),randf_range(-.12,.12))
 			var end=target+Vector3(0,randf_range(-.24,.24),0)
 			var points=[start]
 			for i in range(1,13):
 				var t=float(i)/13.0
-				points.append(start.lerp(end,t)+Vector3(0,randf_range(-.18,.18)*boost,randf_range(-.14,.14))*sin(t*PI))
+				points.append(start.lerp(end,t)+Vector3(0,randf_range(-.26,.26)*boost,randf_range(-.14,.14))*sin(t*PI))
 			points.append(end)
 			for i in range(1,points.size()):
-				bolt_segment(core,glow,points[i-1],points[i],.009*boost)
+				bolt_segment(core,glow,points[i-1],points[i],.013*boost)
 				if i%3==0 and i<points.size()-1:
 					var root:Vector3=points[i]
 					for k in range(1,4):
@@ -848,7 +977,7 @@ func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String)
 		aura_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 		aura_mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
 		aura_mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-		aura_mat.albedo_color=Color(c.r,c.g,c.b,.26)
+		aura_mat.albedo_color=Color(c.r,c.g,c.b,.42)
 		var core_mat=material
 		core_mat.albedo_color=c.lightened(.81)
 		for pair in [[glow,aura_mat],[core,core_mat]]:
@@ -858,11 +987,12 @@ func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String)
 			obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(obj)
 			var tw=create_tween()
-			tw.tween_interval(.21)
+			tw.tween_interval(.31)
 			tw.tween_callback(obj.queue_free)
-		burst_disc(origin,c,.34*boost,false)
-		burst_disc(target,c,.45*boost,true)
+		burst_disc(origin,c,.60*boost,false)
+		burst_disc(target,c,.72*boost,true)
 	else:
+		if element in [1,3,4]:flame_stream(origin,target,c,boost)
 		for i in range(12 if boost<1.5 else 23):
 			var at=origin.lerp(target,float(i)/12.0)+Vector3(randf_range(-.32,.32),randf_range(-.42,.42),randf_range(-.16,.16))
 			if element in [2,5]:

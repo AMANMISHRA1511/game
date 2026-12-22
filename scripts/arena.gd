@@ -105,6 +105,144 @@ func rock(p: Vector3,s: Vector3,mat: Material):
 func col(p:Vector3,s:Vector3,mat:Material):
 	return make(columnmesh,p,s,mat)
 
+# One real mesh with irregular beveled pavers. The materials use world-space
+# scanning, while chipped geometry adds silhouettes, shadows and seams.
+func split_stone_floor(mat:Material):
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in range(8):
+		var z=-2.65+row*.72
+		for colu in range(17):
+			var x=-9.0+colu*1.09+(float(row%2)*.38)
+			var w=rng.randf_range(.48,.53)
+			var d=rng.randf_range(.32,.345)
+			var y=rng.randf_range(-.021,.003)
+			var corners=[Vector2(-w+.06,-d),Vector2(w-.07,-d+.015),Vector2(w,-d+.08),Vector2(w-.02,d-.04),Vector2(w-.12,d),Vector2(-w+.06,d-.01),Vector2(-w,d-.085),Vector2(-w+.018,-d+.06)]
+			var top=[]
+			var bottom=[]
+			for q in corners:
+				top.append(Vector3(x+q.x*.95,y,z+q.y*.95))
+				bottom.append(Vector3(x+q.x,y-.07,z+q.y))
+			var center=Vector3(x,y,z)
+			for k in range(8):
+				var n=(k+1)%8
+				for v in [center,top[n],top[k]]:
+					st.set_normal(Vector3.UP)
+					st.add_vertex(v)
+				var normal=Vector3(corners[k].x+corners[n].x,.28,corners[k].y+corners[n].y).normalized()
+				for v in [top[k],top[n],bottom[n],top[k],bottom[n],bottom[k]]:
+					st.set_normal(normal)
+					st.add_vertex(v)
+	var ground=make(st.commit(),Vector3.ZERO,Vector3.ONE,mat)
+	ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func cinder_backdrop():
+	var q=QuadMesh.new()
+	q.size=Vector2(36,20.26)
+	var shader=Shader.new()
+	shader.code="""shader_type spatial;
+render_mode unshaded,cull_disabled,fog_disabled;
+uniform sampler2D plate:source_color,filter_linear_mipmap,repeat_disable;
+void fragment(){
+ ALBEDO=texture(plate,UV).rgb*.88;
+}
+"""
+	var m=ShaderMaterial.new()
+	m.shader=shader
+	m.set_shader_parameter("plate",preload("res://assets/textures/cinder_backdrop.webp"))
+	var bg=make(q,Vector3(0,-.45,-16.5),Vector3.ONE,m)
+	bg.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func atmospheric_haze():
+	var shader=Shader.new()
+	shader.code="""shader_type spatial;
+render_mode unshaded,depth_draw_never,cull_disabled,fog_disabled;
+uniform float variation=0.0;
+float hash(vec2 p){return fract(sin(dot(p,vec2(126.2,83.4)))*43758.54);}
+float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+void fragment(){
+ vec2 p=UV-.5;float radial=pow(max(0.,1.-length(p*2.)),2.);
+ float cloud=noise2(UV*6.+vec2(TIME*.08,variation-TIME*.06));
+ ALBEDO=vec3(.27,.25,.23);
+ ALPHA=radial*cloud*.20;
+}
+"""
+	for i in range(9):
+		var mat=ShaderMaterial.new()
+		mat.shader=shader
+		mat.set_shader_parameter("variation",float(i)*8.7)
+		var q=QuadMesh.new()
+		q.size=Vector2(3.8,1.9)
+		var o=make(q,Vector3(-7.2+i*1.8,.40+rng.randf()*.40,-3.3-rng.randf()*.8),Vector3.ONE,mat)
+		o.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func cinder_cinematic(dark:Material,stone:Material,floor:Material,brass:Material,glow:Material):
+	cinder_backdrop()
+	cube(Vector3(0,-.52,0),Vector3(22,.93,6.1),dark)
+	cube(Vector3(0,-.12,0),Vector3(18.7,.17,5.95),dark)
+	split_stone_floor(floor)
+	# Rear basalt balustrade; uneven stones and layered steps are true geometry.
+	cube(Vector3(0,-.18,-3.00),Vector3(18.9,.32,.48),stone)
+	for i in range(15):
+		var x=-9.3+i*1.28
+		if i%3!=0:
+			var h=rng.randf_range(.12,.43)
+			cube(Vector3(x,h*.4-.035,-3.15),Vector3(1.17,h,.48),dark)
+			cube(Vector3(x,h*.91-.035,-3.13),Vector3(1.19,.075,.51),stone)
+		else:
+			rock(Vector3(x,.10,-3.2),Vector3(1.10,.55,.7),stone)
+	for side in [-1,1]:
+		# Ruined stone columns sit at the arena edge, not in the playing lane.
+		for j in range(2):
+			var x=side*(6.5+j*2.7)
+			var h=2.0+j*1.5
+			cube(Vector3(x,.09,-3.65),Vector3(1.4,.26,1.3),dark)
+			cube(Vector3(x,.29,-3.65),Vector3(1.19,.18,1.10),stone)
+			col(Vector3(x,.45+h*.5,-3.65),Vector3(.83,h,.8),stone)
+			for k in range(4):
+				var band_y=.47+h*(float(k)/4)
+				col(Vector3(x,band_y,-3.65),Vector3(.88,.09,.88),dark)
+			for k in range(5):
+				var rubble=rock(Vector3(x+rng.randf_range(-.74,.74),rng.randf_range(-.03,.35),-3.7+rng.randf_range(-.65,.65)),Vector3(rng.randf_range(.3,.9),rng.randf_range(.2,.7),rng.randf_range(.4,.9)),stone)
+		# Scanned crags and narrow textured molten sluices give parallax.
+		for j in range(7):
+			var x=side*(5.6+j*.70)
+			rock(Vector3(x,.28+j*.30,-5.1-j*.23),Vector3(1.6,1.5+j*.42,1.9),dark if j%2 else stone)
+		var flow=cube(Vector3(side*7.45,.64,-5.0),Vector3(.60,1.85,.065),lava_material)
+		flow.rotation.z=side*.16
+		var lamp=OmniLight3D.new()
+		lamp.position=Vector3(side*5.25,.45,-2.95)
+		lamp.light_color=color
+		lamp.light_energy=.40
+		lamp.omni_range=5.5
+		add_child(lamp)
+		var bowl=col(Vector3(side*5.25,.18,-3.02),Vector3(.68,.30,.68),brass)
+		rock(Vector3(side*5.25,.40,-3.02),Vector3(.48,.28,.48),glow)
+	cube(Vector3(0,-.82,-6.20),Vector3(24,.10,5.8),lava_material)
+	# Suspended chain only on the nearby ruins; the matte supplies distant cliffs.
+	var chainmat=material(Color("#3d3935"),.73)
+	var torus=TorusMesh.new()
+	torus.inner_radius=.10
+	torus.outer_radius=.15
+	torus.rings=14
+	torus.ring_segments=10
+	for i in range(27):
+		var t=float(i)/26.0
+		var link=make(torus,Vector3(-6.5+13*t,3.9-sin(t*PI)*.72,-5.05),Vector3(1.66,1,.9),chainmat)
+		link.rotation=Vector3(PI*.5 if i%2==0 else PI*.17,0,.16*(1-2*t))
+	atmospheric_haze()
+	cinder_embers(glow,68)
+
+func cinder_embers(glow:Material,amount:int):
+	var sparkmesh=SphereMesh.new()
+	sparkmesh.radial_segments=6
+	sparkmesh.rings=4
+	for i in range(amount):
+		var p=make(sparkmesh,Vector3(rng.randf_range(-10,10),rng.randf_range(.3,5),rng.randf_range(-7,-2.5)),Vector3.ONE*rng.randf_range(.012,.035),glow)
+		p.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sparks.append(p)
+
+
 func build(index: int):
 	rng.seed=2088+index
 	var palettes=["#ff5722","#48c9ff","#ab56fa","#e9b66a","#9a8cfb","#6ded8b","#f0a659","#d64953","#72ffe2","#ffdb7e"]
@@ -128,37 +266,40 @@ func build(index: int):
 	env.background_color=Color("#171b29").lerp(color,.10)
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("#b4c4df")
-	env.ambient_light_energy=.23
+	env.ambient_light_energy=.27 if index==0 else .23
 	env.fog_enabled=true
 	env.fog_light_color=Color("#20222c").lerp(color,.09)
-	env.fog_density=.047
+	env.fog_density=.017 if index==0 else .047
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	envnode.environment=env
 	add_child(envnode)
 	var key=DirectionalLight3D.new()
-	key.rotation_degrees=Vector3(-48,-26,0)
-	key.light_color=Color("#dfeaff")
-	key.light_energy=1.06
+	key.rotation_degrees=Vector3(-38,-28,0) if index==0 else Vector3(-48,-26,0)
+	key.light_color=Color("#f4e6d5") if index==0 else Color("#dfeaff")
+	key.light_energy=.88 if index==0 else 1.05
 	key.shadow_enabled=true
 	add_child(key)
 	var rim=DirectionalLight3D.new()
 	rim.rotation_degrees=Vector3(-31,152,0)
 	rim.light_color=color.lightened(.22)
-	rim.light_energy=.72
+	rim.light_energy=.64 if index==0 else .72
 	add_child(rim)
 	# Broad blue frontal bounce and low warm lava light sculpt anatomy.
 	var fill=DirectionalLight3D.new()
 	fill.rotation_degrees=Vector3(-17,23,0)
 	fill.light_color=Color("#9bb7ec")
-	fill.light_energy=.20
+	fill.light_energy=.34 if index==0 else .20
 	add_child(fill)
 	for sign in [-1,1]:
 		var lava_light=OmniLight3D.new()
 		lava_light.position=Vector3(sign*4.0,.48,-1.8)
 		lava_light.light_color=color
-		lava_light.light_energy=.37
+		lava_light.light_energy=.22 if index==0 else .37
 		lava_light.omni_range=7.0
 		add_child(lava_light)
+	if index==0:
+		cinder_cinematic(dark,stone,floor,brass,glow)
+		return
 	# Vast cracked basalt fighting platform, layered edges rather than a floating grid.
 	cube(Vector3(0,-.48,0),Vector3(22,.92,6.2),dark)
 	cube(Vector3(0,-.09,0),Vector3(18,.17,5.7),floor)

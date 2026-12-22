@@ -6,6 +6,7 @@ uniform int surface_kind=0; // skin 0, fabric 1, leather 2, metallic 3, hair 4, 
 uniform float metalness=0.0;
 uniform float energy_level=0.0;
 uniform float base_roughness=.65;
+uniform sampler2D skin_albedo:source_color,filter_linear_mipmap,repeat_disable;
 uniform sampler2D detail_albedo: source_color,filter_linear_mipmap,repeat_enable;
 uniform sampler2D detail_normal: hint_normal,filter_linear_mipmap,repeat_enable;
 varying vec3 objectpos;
@@ -19,24 +20,24 @@ void fragment(){
  vec3 p=objectpos;float n=noise3(p*18.);float grain=noise3(p*150.);
  vec3 col=tint.rgb;float rough=base_roughness;
  if(surface_kind==0){
-  float mottling=noise3(p*26.)*.14+grain*.075;
-  col*=.88+mottling;
-  col=mix(col,col*vec3(1.09,.82,.70),smoothstep(.75,.98,n)*.38);
-  rough=.54+grain*.19;
-  // Fine blue-red skin variation, subtle pores rather than a bright plastic finish.
-  float pore=smoothstep(.70,.95,grain);
-  col*=1.-pore*.076;
+  // Photo-derived MakeHuman skin in its native UV layout: lips, pores,
+  // brows, nails, chest and cheek coloration are sampled from the map.
+  vec3 photo=texture(skin_albedo,UV).rgb;
+  col=photo*vec3(.61,.51,.45)*(.93+.07*grain);
+  rough=.49+grain*.20;
+  float pore=smoothstep(.72,.96,grain);
+  col*=1.-pore*.042;
   float branching=sin(p.x*29.+p.y*37.+p.z*21.+noise3(p*18.)*6.);
-  float veins=pow(1.-abs(branching),35.);
+  float veins=pow(1.-abs(branching),42.);
   float lower=1.-smoothstep(1.52,1.68,p.y);
-  float awake=smoothstep(.4,.95,energy_level)*(.35+.22*sin(TIME*9.+p.y*18.));
+  float awake=smoothstep(.29,.86,energy_level)*(.60+.30*sin(TIME*9.+p.y*18.));
   EMISSION=element_color.rgb*veins*lower*awake*1.9;
   col=mix(col,element_color.rgb,veins*lower*awake*.22);
 
  }else if(surface_kind==1){
   float weave=sin(p.x*510.+p.y*420.)*sin(p.z*490.+p.y*410.);
   col*=.60+n*.61+weave*.083+grain*.13;
-  rough=.84;
+  rough=.76;
  }else if(surface_kind==2){
   float crack=pow(1.-abs(sin(p.y*190.+p.x*75.+n*13.)),20.);
   col*=.58+n*.74+grain*.22-crack*.115;
@@ -52,9 +53,9 @@ void fragment(){
  }
  if(surface_kind>=1 && surface_kind<=3){
   vec3 detail=texture(detail_albedo,UV*3.).rgb;
-  col*=.63+detail*.73;
+  col*=.65+detail*.80;
   NORMAL_MAP=texture(detail_normal,UV*3.).rgb;
-  NORMAL_MAP_DEPTH=.42;
+  NORMAL_MAP_DEPTH=.66;
  }
  ALBEDO=max(vec3(.015),col); ROUGHNESS=rough; METALLIC=metalness; SPECULAR=.40;
 }
