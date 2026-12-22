@@ -107,3 +107,36 @@ The current artwork is still a non-photorealistic development build. A final
 AAA-quality fighting game requires professional production-ready character meshes,
 skin/cloth/armor texture maps, mocap or hand-authored animation clips, and
 testing on the actual target phone and TV hardware.
+
+## Next-level combat and material pass
+
+- Five runtime retargeted authored humanoid motion clips (punch, power cast,
+  hit reaction, jog, and knockdown), with interpolated frames and smooth
+  transitions to the existing guard/strike poses. The other three converted
+  clips are retained for future animation work.
+- Timed parry (150 ms), visible regenerating guard stamina, guard break and
+  recovery, late-strike combo input buffering, brief hit-stop on contact.
+- Detailed PBR rock, flagstone, leather, fabric and metal texture maps;
+  texture-driven flowing lava and thin branching layered lightning effects.
+- Retains the 100-fight campaign, 42 selectable roster entries (six base
+  character meshes with variants), progression and coins, local two-player
+  and LAN phone controller modes. These are prototype features rather than
+  completed platform-certified releases.
+
+Asset credits (all CC0): Quaternius Universal Animation Library animations,
+normalized VRMA conversions from https://github.com/ekza-space/ekza-studio
+(see fixtures/LICENSES.md). Converted with tools/convert_motion.py using
+NumPy/SciPy; generated pose curves are included and require no Python or
+external requests at runtime. PBR texture sources: Poly Haven Monastery
+Stone Floor (Amal Kumar), Seaside Rock (Dimitrios Savva), Dark Rock 02 (Amal
+Kumar), Brown Leather and Rusty Metal 02 (Rob Tuytel), Hessian 230
+(colormass/Rico Cilliers); ambientCG Lava004 (Lennart Demes). Game-size
+texture copies sourced from https://github.com/marginsystems/the-lost-storm
+(public/textures/half; see ASSETS.md). Retargeted and material-integrated for
+this game. Include assets/animations/*.json in the Godot export non-resource
+file filter, when creating a device export preset.
+
+Smoke test: godot --headless --path . -- --test. Automated coverage includes
+attack damage, parry, guard break, combo buffer, special attack, character
+tag, menus, unlock/upgrade, and LAN start. Actual real-time 60 FPS remains
+hardware dependent; the recorded gameplay uses deterministic fixed-rate capture.

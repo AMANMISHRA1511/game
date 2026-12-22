@@ -10,6 +10,16 @@ var smash_boost = 1.0
 var speed_boost = 1.0
 var facing = 1.0
 var blocking = false
+var guard=100.0
+var guard_age=0.0
+var guard_lock=0.0
+var last_defense=""
+var stun_duration=.2
+var buffered_attack=""
+var buffer_time=0.0
+var death_time=0.0
+const Motion=preload("res://scripts/motion.gd")
+var motion
 var attack = ""
 var attack_time = 0.0
 var duration = 0.0
@@ -320,6 +330,10 @@ func load_hero_asset(id: int):
 				shader_mat.set_shader_parameter("surface_kind",kind)
 				shader_mat.set_shader_parameter("metalness",base.metallic*.76)
 				shader_mat.set_shader_parameter("base_roughness",base.roughness)
+				if kind in [1,2,3]:
+					var names=["burlap","leather","iron"]
+					shader_mat.set_shader_parameter("detail_albedo",load("res://assets/textures/"+names[kind-1]+"_color.webp"))
+					shader_mat.set_shader_parameter("detail_normal",load("res://assets/textures/"+names[kind-1]+"_normal.webp"))
 				mesh.set_surface_override_material(j,shader_mat)
 				if kind==0:energy_mats.append(shader_mat)
 	elif id>=6:
@@ -331,6 +345,7 @@ func load_hero_asset(id: int):
 				if base.resource_name.to_lower().contains("armor") or base.resource_name.to_lower().contains("fabric"):
 					altered.albedo_color=base.albedo_color.lerp(Color(data.color).darkened(.40),.30)
 					mesh.set_surface_override_material(j,altered)
+	motion=Motion.new(imported_skeleton)
 	var bounds=model_bounds(instance)
 	if bounds.size.y>.01:
 		var factor=2.57/bounds.size.y
@@ -371,8 +386,18 @@ func update_imported_pose():
 		aim_bone(leg_bones[i],knee_bones[i],space*(legs[i].global_transform.basis*Vector3.DOWN))
 		aim_bone(knee_bones[i],foot_bones[i],space*(knees[i].global_transform.basis*Vector3.DOWN))
 
+func set_guard(pressed:bool):
+	var ready=pressed and guard_lock<=0.0 and stun<=0.0 and attack=="" and hp>0
+	if ready and not blocking:guard_age=0.0
+	blocking=ready
+
 func begin_attack(kind: String) -> bool:
-	if hp <= 0 or stun > 0 or attack != "" or blocking: return false
+	if hp <= 0 or stun > 0 or blocking: return false
+	if attack != "":
+		if kind in ["punch","kick","smash"] and attack_time>duration*.50:
+			buffered_attack=kind
+			buffer_time=.38
+		return false
 	var cost = {"s1":33.0,"s2":66.0,"ultimate":100.0}.get(kind,0.0)
 	if power + 0.001 < cost: return false
 	power = max(0.0,power-cost)
@@ -384,16 +409,42 @@ func begin_attack(kind: String) -> bool:
 
 func receive(damage: float, heavy: bool) -> float:
 	if hp <= 0: return 0.0
-	var actual = damage / defense_boost * (0.24 if blocking else 1.0)
+	last_defense=""
+	var multiplier=1.0
+	if blocking:
+		if guard_age<.15:
+			last_defense="PARRY"
+			multiplier=.07
+			power=minf(100.0,power+8.0)
+		else:
+			guard=maxf(0,guard-damage*.88-6.0)
+			if guard<=0:
+				last_defense="GUARD BREAK"
+				guard_lock=1.25
+				blocking=false
+				multiplier=.65
+			else:
+				last_defense="BLOCK"
+				multiplier=.24
+	var actual = damage / defense_boost * multiplier
 	hp = max(0.0,hp-actual)
 	power = min(100.0,power+actual*.55)
 	if not blocking:
-		stun = .43 if heavy else .19
+		stun = .68 if last_defense=="GUARD BREAK" else .43 if heavy else .19
+		stun_duration=stun
 		attack = ""
+		buffered_attack=""
 	return actual
 
 func animate(delta: float):
 	clock += delta
+	guard_lock=maxf(0.0,guard_lock-delta)
+	if blocking:guard_age+=delta
+	elif guard_lock<=0:guard=minf(100.0,guard+delta*24.0)
+	buffer_time=maxf(0.0,buffer_time-delta)
+	if buffer_time<=0:buffered_attack=""
+	if hp<=0:death_time+=delta
+	else:death_time=0.0
 	for energy_mat in energy_mats:
 		energy_mat.set_shader_parameter("energy_level",1.0 if attack in ["s1","s2","ultimate"] else power/175.0)
 	if is_instance_valid(aura): aura.scale=Vector3.ONE*(1.0+sin(clock*3)*.10)
@@ -467,8 +518,19 @@ func animate(delta: float):
 	if stun>0:
 		torso.rotation.x=-.20-sin(stun*9)*.12
 		head.rotation.x=-.18
-	if hp<=0:rig.rotation.z=lerpf(rig.rotation.z,-facing*1.45,minf(delta*5,1))
+	if hp<=0 and motion==null:rig.rotation.z=lerpf(rig.rotation.z,-facing*1.45,minf(delta*5,1))
 	update_imported_pose()
+	if motion!=null:
+		if hp<=0:
+			motion.apply("death",minf(1.0,death_time/1.4),minf(1.0,death_time*9.0))
+		elif stun>0.0:
+			var ht=1.0-stun/maxf(.01,stun_duration)
+			motion.apply("hit",ht,sin(ht*PI)*.78)
+		elif attack in ["punch","s1","s2","ultimate"]:
+			var envelope=smoothstep(0.0,.18,t)*(1.0-smoothstep(.76,1.0,t))
+			motion.apply("punch" if attack=="punch" else "cast",t,envelope*(.94 if attack=="punch" else .82),false,true)
+		elif absf(walk)>.15 and attack=="" and not blocking:
+			motion.apply("jog",fposmod(clock*1.5,1.0),.64,true)
 
 func add_aura():
 	var ring=TorusMesh.new()

@@ -6,6 +6,8 @@ uniform int surface_kind=0; // skin 0, fabric 1, leather 2, metallic 3, hair 4, 
 uniform float metalness=0.0;
 uniform float energy_level=0.0;
 uniform float base_roughness=.65;
+uniform sampler2D detail_albedo: source_color,filter_linear_mipmap,repeat_enable;
+uniform sampler2D detail_normal: hint_normal,filter_linear_mipmap,repeat_enable;
 varying vec3 objectpos;
 float hash(vec3 p) {return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float noise3(vec3 x) {
@@ -47,6 +49,12 @@ void fragment(){
   float strand=sin(p.x*210.+p.y*400.+p.z*185.);
   col*=.66+n*.48+strand*.10+grain*.07;
   rough=.55;
+ }
+ if(surface_kind>=1 && surface_kind<=3){
+  vec3 detail=texture(detail_albedo,UV*3.).rgb;
+  col*=.63+detail*.73;
+  NORMAL_MAP=texture(detail_normal,UV*3.).rgb;
+  NORMAL_MAP_DEPTH=.42;
  }
  ALBEDO=max(vec3(.015),col); ROUGHNESS=rough; METALLIC=metalness; SPECULAR=.40;
 }

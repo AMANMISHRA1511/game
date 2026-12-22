@@ -50,6 +50,8 @@ var ai_action=""
 var remote=[{},{}]
 var touch=[{},{}]
 var health_bars=[]
+var guard_bars=[]
+var impact_pause=0.0
 var power_bars=[]
 var fighter_labels=[]
 var power_labels=[]
@@ -324,6 +326,7 @@ func setup_hud():
 	hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	ui.add_child(hud)
 	health_bars.clear()
+	guard_bars.clear()
 	power_bars.clear()
 	fighter_labels.clear()
 	power_labels.clear()
@@ -332,7 +335,8 @@ func setup_hud():
 		var x=43 if i==0 else 762
 		fighter_labels.append(label(hud,"",23,Vector2(x,14),Vector2(475,34),Color("#e9f3ff")))
 		health_bars.append(make_bar(hud,Vector2(x,48),Vector2(475,20),Color("#d7a447")))
-		power_bars.append(make_bar(hud,Vector2(x,74),Vector2(475,8),Color(p[i].data.color)))
+		guard_bars.append(make_bar(hud,Vector2(x,69),Vector2(475,4),Color("#a6e3d1")))
+		power_bars.append(make_bar(hud,Vector2(x,76),Vector2(475,8),Color(p[i].data.color)))
 		power_labels.append(label(hud,"",14,Vector2(x,88),Vector2(475,20),Color(p[i].data.color)))
 	time_label=label(hud,"99",37,Vector2(550,18),Vector2(180,60),Color("#ffe3a9"),HORIZONTAL_ALIGNMENT_CENTER)
 	banner=label(hud,"",43,Vector2(225,111),Vector2(830,72),Color("#fff2ce"),HORIZONTAL_ALIGNMENT_CENTER)
@@ -357,6 +361,7 @@ func touch_controls(who: int, origin: Vector2):
 		b.button_down.connect(func():touch[who][act]=true;attempt(who,act))
 		b.button_up.connect(func():touch[who].erase(act))
 func start_fight():
+	impact_pause=0.0
 	clear_menu()
 	clear_fighters()
 	remote=[{},{}]
@@ -459,10 +464,10 @@ func ai(delta):
 		var difficulty=clampf(float(level)/100.0 if mode=="campaign" else tournament_round*.15,.03,1.0)
 		ai_delay=randf_range(.24,.72)/(1.0+difficulty*.55)
 		ai_action=""
-		f.blocking=false
+		f.set_guard(false)
 		if f.stun>0 or f.attack!="":return
 		if other.attack!="" and distance<2.8 and randf()<.18+difficulty*.4:
-			f.blocking=true
+			f.set_guard(true)
 			ai_action="block"
 		elif f.power>=100 and distance<4.2 and randf()<.86:f.begin_attack("ultimate")
 		elif f.power>=66 and distance<3.3 and randf()<.65:f.begin_attack("s2")
@@ -475,7 +480,7 @@ func ai(delta):
 		var direction=signf(other.position.x-f.position.x)
 		f.position.x+=direction*delta*(2.5+level*.014)
 		f.walk=direction*f.facing
-	elif ai_action=="block":f.blocking=true
+	elif ai_action=="block":f.set_guard(true)
 func apply_quality():
 	get_viewport().scaling_3d_scale=.80 if performance_mode else 1.0
 	perf_clock=0.0
@@ -508,6 +513,10 @@ func _process(delta):
 				attempt(who,act)
 				print("DEMO ",demo_clock," ",who," ",act," actual=",p[who].attack)
 				demo_at+=1
+	if impact_pause>0.0 and active and not paused:
+		impact_pause=maxf(0.0,impact_pause-delta)
+		update_hud()
+		return
 	for f in p:
 		if not paused:f.animate(delta)
 	if not active:
@@ -531,7 +540,7 @@ func _process(delta):
 		f.walk=0
 		f.power=minf(100.0,f.power+delta*(18 if mode=="training" else 2.9))
 		if i<human_count:
-			f.blocking=held(i,"block") and f.attack==""
+			f.set_guard(held(i,"block"))
 			if f.attack=="" and f.stun<=0 and not f.blocking:
 				var direction=float(held(i,"right"))-float(held(i,"left"))
 				f.position.x+=direction*delta*3.25*f.speed_boost
@@ -559,18 +568,26 @@ func _process(delta):
 					var damage=base*f.attack_boost*(f.smash_boost if kind in ["smash","s1","s2","ultimate"] else 1.0)
 					var blocked=other.blocking
 					var actual=other.receive(damage,kind!="punch")
+					impact_pause=.034 if kind in ["punch","kick"] else .068
+					if other.last_defense=="PARRY":
+						f.stun=.32
+						f.stun_duration=.32
 					f.combo+=1
 					f.combo_timer=1.8
 					if kind in ["punch","kick","smash"]:f.power=minf(100.0,f.power+10+actual*.25)
 					other.position.x+=f.facing*(.18 if blocked else .36 if kind in ["punch","kick"] else .66)
 					impact(other.position+Vector3(0,1.72,0),Color(f.data.color),kind,blocked)
 					if kind in ["s1","s2","ultimate"]: elemental_fx(f.position+Vector3(0,1.35,0),other.position+Vector3(0,1.35,0),f.data.element,Color(f.data.color),kind)
-					notice.text=("BLOCK  " if blocked else attack_names[kind]+"  ")+str(roundi(actual))+" DMG"+("  •  "+str(f.combo)+" HIT COMBO" if f.combo>1 else "")
+					notice.text=(other.last_defense+"  " if other.last_defense!="" else attack_names[kind]+"  ")+str(roundi(actual))+" DMG"+("  •  "+str(f.combo)+" HIT COMBO" if f.combo>1 else "")
 					if kind=="ultimate":banner.text=f.data.power.to_upper()+" CATACLYSM";cam_zoom=1.0
 				else:
 					notice.text="MISS"
 			if f.attack_time>=f.duration:
 				f.attack=""
+				if f.buffered_attack!="" and f.buffer_time>0:
+					var queued=f.buffered_attack
+					f.buffered_attack=""
+					f.begin_attack(queued)
 				if banner.text!="":banner.text=""
 	if mode=="training":
 		for f in p:
@@ -589,7 +606,7 @@ func _process(delta):
 	var cx=(p[0].position.x+p[1].position.x)*.5
 	var dist=absf(p[0].position.x-p[1].position.x)
 	camera.position.x=lerpf(camera.position.x,cx,delta*4)+sin(Time.get_ticks_msec()*.04)*shake*.055
-	camera.position.z=lerpf(camera.position.z,4.75+dist*.23-cam_zoom*.35,delta*4)
+	camera.position.z=lerpf(camera.position.z,4.28+dist*.23-cam_zoom*.32,delta*4)
 	camera.position.y=lerpf(camera.position.y,1.72+cam_zoom*.24,delta*4)
 	camera.look_at(Vector3(cx,1.27,0))
 	update_hud()
@@ -600,7 +617,8 @@ func update_hud():
 		fighter_labels[i].text=f.data.name+("  •  "+str(team_index[i]+1)+"/3" if team_mode else "")
 		health_bars[i].value=100.0*f.hp/f.max_hp
 		power_bars[i].value=f.power
-		power_labels[i].text="POWER "+str(int(f.power))+"%  /  "+("ULTIMATE READY" if f.power>=100 else "II READY" if f.power>=66 else "I READY" if f.power>=33 else "CHARGING")
+		guard_bars[i].value=f.guard
+		power_labels[i].text="GUARD "+str(roundi(f.guard))+"  /  POWER "+str(int(f.power))+"%  /  "+("ULTIMATE READY" if f.power>=100 else "II READY" if f.power>=66 else "I READY" if f.power>=33 else "CHARGING")
 	time_label.text="∞" if mode=="training" else str(maxi(0,ceili(timer)))
 func pause_game():
 	if not active:return
@@ -758,6 +776,21 @@ func self_test():
 	p[0].stun=0
 	p[0].blocking=false
 	assert(p[0].begin_attack("ultimate"))
+	p[1].stun=0
+	p[1].attack=""
+	p[1].guard=100
+	p[1].set_guard(false)
+	p[1].set_guard(true)
+	assert(p[1].receive(20.0,false)<3.0 and p[1].last_defense=="PARRY")
+	p[1].guard_age=.4
+	p[1].guard=1.0
+	p[1].receive(20.0,true)
+	assert(p[1].last_defense=="GUARD BREAK" and p[1].guard_lock>0)
+	p[0].attack=""
+	p[0].stun=0
+	assert(p[0].begin_attack("punch"))
+	p[0].attack_time=p[0].duration*.7
+	assert(not p[0].begin_attack("kick") and p[0].buffered_attack=="kick")
 	mode="tag"
 	start_fight()
 	countdown=0
@@ -771,8 +804,14 @@ func self_test():
 	upgrade_menu(0)
 	assert(lan.start().length()>0)
 	lan.stop()
-	print("PASS roster, unlock, upgrades, combat damage, special attack, tag, menus and LAN start")
+	print("PASS roster, unlock, upgrades, combat damage, special attack, parry, guard break, combo buffer, tag, menus and LAN start")
 	get_tree().quit()
+
+func bolt_segment(core:SurfaceTool,glow:SurfaceTool,a:Vector3,b:Vector3,width:float):
+	var normal=(b-a).cross(Vector3(0,0,1)).normalized()
+	for pair in [[core,width],[glow,width*4.8]]:
+		var v=normal*float(pair[1])
+		for point in [a-v,b+v,a+v,a-v,b-v,b+v]:pair[0].add_vertex(point)
 
 func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String):
 	var boost=2.0 if kind=="ultimate" else 1.0
@@ -784,27 +823,45 @@ func elemental_fx(origin:Vector3,target:Vector3,element:int,c:Color,kind:String)
 	material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode=BaseMaterial3D.CULL_DISABLED
 	if element==0:
-		var st=SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for j in range(8 if kind=="ultimate" else 4):
-			var last=origin+Vector3(0,randf_range(-.2,.2),randf_range(-.2,.2))
-			for i in range(1,12):
-				var fraction=float(i)/11.0
-				var end=origin.lerp(target,fraction)+Vector3(0,randf_range(-.30,.30)*boost,randf_range(-.22,.22))*sin(fraction*PI)
-				if j>=4:end.y+=sin(fraction*PI)*.38*boost
-				var v=(end-last).cross(Vector3(0,0,1)).normalized()*(.014 if j<4 else .008)*boost
-				for point in [last-v,end+v,last+v,last-v,end-v,end+v]:st.add_vertex(point)
-				last=end
-		var obj=MeshInstance3D.new()
-		obj.mesh=st.commit()
-		obj.material_override=material
-		obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(obj)
-		var tw=create_tween()
-		tw.tween_interval(.23)
-		tw.tween_callback(obj.queue_free)
-		burst_disc(origin,c,.40*boost,false)
-		burst_disc((origin+target)*.5,c,.58*boost,false)
+		var core=SurfaceTool.new()
+		var glow=SurfaceTool.new()
+		core.begin(Mesh.PRIMITIVE_TRIANGLES)
+		glow.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for j in range(5 if kind=="ultimate" else 3):
+			var start=origin+Vector3(0,randf_range(-.14,.14),randf_range(-.12,.12))
+			var end=target+Vector3(0,randf_range(-.24,.24),0)
+			var points=[start]
+			for i in range(1,13):
+				var t=float(i)/13.0
+				points.append(start.lerp(end,t)+Vector3(0,randf_range(-.18,.18)*boost,randf_range(-.14,.14))*sin(t*PI))
+			points.append(end)
+			for i in range(1,points.size()):
+				bolt_segment(core,glow,points[i-1],points[i],.009*boost)
+				if i%3==0 and i<points.size()-1:
+					var root:Vector3=points[i]
+					for k in range(1,4):
+						var branch=root+Vector3(randf_range(-.10,.10),(.11 if j%2==0 else -.13)*boost,randf_range(-.09,.09))
+						bolt_segment(core,glow,root,branch,.004*boost)
+						root=branch
+		var aura_mat=StandardMaterial3D.new()
+		aura_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		aura_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		aura_mat.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+		aura_mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		aura_mat.albedo_color=Color(c.r,c.g,c.b,.26)
+		var core_mat=material
+		core_mat.albedo_color=c.lightened(.81)
+		for pair in [[glow,aura_mat],[core,core_mat]]:
+			var obj=MeshInstance3D.new()
+			obj.mesh=pair[0].commit()
+			obj.material_override=pair[1]
+			obj.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(obj)
+			var tw=create_tween()
+			tw.tween_interval(.21)
+			tw.tween_callback(obj.queue_free)
+		burst_disc(origin,c,.34*boost,false)
+		burst_disc(target,c,.45*boost,true)
 	else:
 		for i in range(12 if boost<1.5 else 23):
 			var at=origin.lerp(target,float(i)/12.0)+Vector3(randf_range(-.32,.32),randf_range(-.42,.42),randf_range(-.16,.16))

@@ -20,68 +20,45 @@ func material(c: Color, metal=0.0, glow=0.0):
 		m.emission_energy_multiplier=glow
 	return m
 
-func stone_shader(c: Color, tiled: bool) -> ShaderMaterial:
-	var sh=Shader.new()
-	sh.code="""shader_type spatial;
-uniform vec4 base_color : source_color = vec4(.25,.25,.28,1.);
-uniform bool tiled=false;
-varying vec3 wp;
-float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-float snoise(vec3 x){vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
-void fragment(){
-float n=snoise(wp*5.)*.55+snoise(wp*17.)*.3+snoise(wp*47.)*.15;
-float grain=snoise(wp*88.);
-vec3 col=base_color.rgb*(.48+n*1.02+grain*.20);
-float veins=pow(1.-abs(sin(wp.x*6.+wp.z*5.+snoise(wp*3.)*5.)),18.);
-col*=1.-veins*.31;
-float vein2=pow(1.-abs(sin(wp.x*9.0-wp.z*4.0+snoise(wp*5.0)*6.0)),32.0);
-col*=1.-vein2*.20;
-if(tiled){
-vec2 p=wp.xz*.91;
-p+=vec2(snoise(wp*9.0)-.5,snoise(wp*9.3)-.5)*.032;
-p.x+=mod(floor(p.y),2.)*.5;
-vec2 q=abs(fract(p)-.5);
-float gap=smoothstep(.465,.495,max(q.x,q.y));
-float edge=smoothstep(.40,.47,max(q.x,q.y))*(1.-gap);
-col*=.76+hash(vec3(floor(p),0.))*.55;
-col=mix(col,col*.20,gap);
-col+=edge*.008;
-}
-ALBEDO=col;
-ROUGHNESS=.87; METALLIC=.0; SPECULAR=.26;
-}
-"""
-	var m=ShaderMaterial.new()
-	m.shader=sh
-	m.set_shader_parameter("base_color",c)
-	m.set_shader_parameter("tiled",tiled)
+func stone_shader(c: Color, tiled: bool) -> StandardMaterial3D:
+	var m=StandardMaterial3D.new()
+	m.albedo_color=c.lightened(.34 if tiled else .40)
+	var base="flagstone" if tiled else "dark_stone" if c.v<.20 else "wet_rock"
+	m.albedo_texture=load("res://assets/textures/"+base+"_color.webp")
+	m.normal_enabled=true
+	m.normal_texture=load("res://assets/textures/"+base+"_normal.webp")
+	m.normal_scale=1.04
+	m.roughness=.82
+	m.uv1_triplanar=true
+	m.uv1_world_triplanar=true
+	m.uv1_scale=Vector3.ONE*(.73 if tiled else .48)
 	return m
 
 func lava_shader(c: Color) -> ShaderMaterial:
 	var sh=Shader.new()
 	sh.code="""shader_type spatial;
 render_mode cull_disabled;
-uniform vec4 hot : source_color=vec4(1.,.15,.01,1.);
+uniform vec4 hot:source_color=vec4(1.,.15,.01,1.);
+uniform sampler2D lava_map:source_color,filter_linear_mipmap,repeat_enable;
 varying vec3 wp;
-float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float n(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
 void fragment(){
-vec2 p=vec2(wp.x,wp.z+wp.y*.65)*2.0;
-p+=vec2(TIME*.13, -TIME*.35);
-float field=n(p*.7)+.32*n(p*2.4)+.15*n(p*6.);
-float vein=smoothstep(.16,.02,abs(field-.60));
-float fissure=smoothstep(.40,.72,field);
-vec3 molten=mix(hot.rgb*.4,vec3(1.,.66,.10),fissure);
-ALBEDO=mix(vec3(.045,.018,.012),molten,vein*.92+fissure*.08);
-EMISSION=molten*vein*(1.0+.35*sin(TIME*2.+p.y));
-ROUGHNESS=.76;
+vec2 p=vec2(wp.x,wp.z+wp.y*.85)*.48;
+vec3 a=texture(lava_map,p+vec2(TIME*.035,-TIME*.16)).rgb;
+vec3 b=texture(lava_map,p*1.7+vec2(-TIME*.04,-TIME*.24)).rgb;
+vec3 tex=mix(a,b,.23);
+float hotness=smoothstep(.12,.52,tex.g);
+vec3 palette=mix(hot.rgb,vec3(1.,.32,.055),.37);
+vec3 fire=tex*mix(vec3(1.0),palette,.18);
+ALBEDO=fire*.57;
+EMISSION=fire*(.22+hotness*.75)+palette*(hotness*.12);
+ROUGHNESS=.73;
 }
 """
 	var m=ShaderMaterial.new()
 	m.shader=sh
 	m.set_shader_parameter("hot",c)
+	m.set_shader_parameter("lava_map",preload("res://assets/textures/molten_color.webp"))
 	return m
 
 func make(mesh: Mesh,p: Vector3,s: Vector3,mat: Material):
@@ -167,7 +144,7 @@ func build(index: int):
 	var rim=DirectionalLight3D.new()
 	rim.rotation_degrees=Vector3(-31,152,0)
 	rim.light_color=color.lightened(.22)
-	rim.light_energy=1.10
+	rim.light_energy=.72
 	add_child(rim)
 	# Broad blue frontal bounce and low warm lava light sculpt anatomy.
 	var fill=DirectionalLight3D.new()
